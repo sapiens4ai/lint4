@@ -147,10 +147,18 @@ def outside (header : TokenShape) (tokens : List Token) : List Token :=
     | .concealed => (kept, now)
   kept.reverse
 
+def declaredModule (tokens : List Token) : Option String :=
+  match code tokens with
+  | keyword :: name :: _ =>
+    if keyword.kind == .identifier && (keyword.text == "module" || keyword.text == "namespace") then some name.text else none
+  | _ => none
+
 def visible : Region → List Token → List Token
   | .hidden, tokens => tokens
   | .anywhere, tokens => code tokens
   | .outside header, tokens => outside header (code tokens)
+  | .elsewhere modules inner, tokens =>
+    if (declaredModule tokens).any (fun name => modules.contains (lastSegment name)) then [] else visible inner tokens
 
 def hit (matched : List Token) : Option Hit :=
   match matched.head?, matched.getLast? with

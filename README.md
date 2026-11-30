@@ -47,7 +47,8 @@ A rule is one value in `Linter/Catalogue/<Category>.lean` with an id, `why`,
 `fix`, a pattern and at least one bad and one good example. A rule without
 examples does not compile, and `selftest` checks every example through the real
 pipeline. Team policy: no comments in code and no timers (deferred work goes
-through pulse).
+through pulse). The pulse itself, a module named `Clock` or `Pulse`, is the one
+place a timer is allowed.
 
 ## Develop
 

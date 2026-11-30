@@ -91,6 +91,7 @@ inductive Region where
   | hidden
   | anywhere
   | outside (header : TokenShape)
+  | elsewhere (modules : List String) (inner : Region)
 
 def Region.code : Region := .outside (.word .identifier "import")
 
