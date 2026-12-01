@@ -82,7 +82,7 @@ def onLine (previous : Option Token) (token : Token) : Option Token :=
 def spans (previous : Option Token) : Piece → List Token → List Nat
   | .exact shape, tokens => single (fits shape) tokens
   | .anyOf options, tokens => single (fun token => options.any (fits · token)) tokens
-  | .lineStart shape, tokens => single (fun token => startsDeclaration token && fits shape token) tokens
+  | .lineStart shape, tokens => single (fun token => (onLine previous token).isNone && fits shape token) tokens
   | .many shape, tokens =>
     match (tokens.takeWhile (fits shape ·)).length with
     | 0 => []
