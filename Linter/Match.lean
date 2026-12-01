@@ -30,6 +30,7 @@ def fits : TokenShape → Token → Bool
   | .suffix ending, token => token.kind == .identifier && (lastSegment token.text).endsWith ending
   | .capitalized, token => token.kind == .identifier && (lastSegment token.text).front.isUpper
   | .except shape excluded, token => fits shape token && !fits excluded token
+  | .oneOf shapes, token => shapes.attach.any fun ⟨shape, _⟩ => fits shape token
 
 def opening (token : Token) : Option String :=
   if token.kind != .symbol then none
@@ -82,7 +83,7 @@ def onLine (previous : Option Token) (token : Token) : Option Token :=
 def spans (previous : Option Token) : Piece → List Token → List Nat
   | .exact shape, tokens => single (fits shape) tokens
   | .anyOf options, tokens => single (fun token => options.any (fits · token)) tokens
-  | .lineStart shape, tokens => single (fun token => (onLine previous token).isNone && fits shape token) tokens
+  | .lineStart shape, tokens => single (fun token => startsDeclaration token && fits shape token) tokens
   | .many shape, tokens =>
     match (tokens.takeWhile (fits shape ·)).length with
     | 0 => []

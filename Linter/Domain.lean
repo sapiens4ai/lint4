@@ -75,6 +75,7 @@ inductive TokenShape where
   | suffix (ending : String)
   | capitalized
   | except (shape : TokenShape) (excluded : TokenShape)
+  | oneOf (shapes : List TokenShape)
 
 inductive Piece where
   | exact (shape : TokenShape)

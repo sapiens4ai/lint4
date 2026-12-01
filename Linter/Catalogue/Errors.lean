@@ -106,54 +106,47 @@ def swallowedException : Rule where
                        ⟨"Good.js", "export const name = (u) => {\n  try { return u.name; } catch (e) { return fallback(e); }\n};\n" ++
                        "export const hint = \"catch { return '' }\";\nexport const note = `catch (e) { return null }`;\n"⟩] }] }]
 
-def swallowed (language : Language) (captures : Piece) (cases : List (List Piece × Example)) : List Check :=
-  cases.map fun (form, sample) => { detector := .fixed .warning (.tokens [language] .code (form ++ [captures])), examples := [sample] }
+def capturing : Piece := segments ["try", "tryJust", "tryIOError", "tryAny", "waitCatch", "runExceptT", "attempt"]
 
-def voided : List Piece := [names .identifier ["void"], names .symbol ["$", "("]]
+def dropped : List Piece :=
+  [.notAfter [.except (.kind .identifier) (.word .identifier "do")],
+    names .identifier ["void", "mapM_", "forM_", "traverse_", "for_", "launchAff_", "_"],
+    .many (.oneOf (["$", "(", ".", "<<<", "<-"].map (.word .symbol ·) ++ ["liftIO", "lift", "liftEffect", "liftAff"].map (.word .identifier ·)))]
 
-def boundFirst : List Piece := [.lineStart (.word .identifier "_"), .exact (.word .symbol "<-")]
+def sequenced : List Piece := [names .symbol [">>", "*>"]]
 
-def boundAfterDo : List Piece := [.exact (.word .identifier "do"), wildcard, .exact (.word .symbol "<-")]
+def leanDropped : List Piece :=
+  [names .identifier ["discard", "_"], .many (.oneOf (["<|", "$", "(", "←", "<-", ":="].map (.word .symbol ·)))]
 
-def discarded : List Piece := [names .identifier ["discard"], names .symbol ["<|", "$", "("]]
-
-def letWildcard : List Piece := [.exact (.word .identifier "let"), wildcard, names .symbol ["←", "<-"]]
-
-def projected : List Piece := [.skipBalanced, .exact (.word .symbol ".")]
+def leanCapturing : Piece := .anyOf [.segment "toBaseIO", .word .identifier "IO.wait", .word .identifier "IO.waitAny"]
 
 def discardedResult : Rule where
   id := ⟨.errors, "discarded-result"⟩
   why := "Discarding the result of a call that captures errors swallows the failure it caught"
   fix := "Bind the result and handle the error, or call the action without capturing so the failure propagates"
-  checks :=
-    swallowed .haskell (segments ["try", "tryJust", "tryIOError", "tryAny", "waitCatch", "runExceptT"]) [
-      (voided, { bad := [⟨"Bad.hs", "main = void $ try (removeFile path)\n"⟩],
-                 good := [⟨"Good.hs", "main = do\n  result <- try (removeFile path)\n  either report pure result\n  void (forkIO worker)\n"⟩] }),
-      (boundFirst, { bad := [⟨"Bad.hs", "main = do\n  _ <- tryJust missing (removeFile path)\n  pure ()\n"⟩],
-                     good := [⟨"Good.hs", "main = do\n  _ <- forkIO worker\n  pure ()\n"⟩] }),
-      (boundAfterDo, { bad := [⟨"Bad.hs", "main = do _ <- runExceptT (save user)\n"⟩],
-                       good := [⟨"Good.hs", "main = do _ <- forkIO worker\n"⟩] })] ++
-    swallowed .purescript (segments ["try", "attempt", "runExceptT"]) [
-      (voided, { bad := [⟨"Bad.purs", "main = launchAff_ (void $ attempt (saveUser user))\n"⟩],
-                 good := [⟨"Good.purs", "main = void $ launchAff (saveUser user)\n"⟩] }),
-      (boundFirst, { bad := [⟨"Bad.purs", "main = do\n  _ <- try (saveUser user)\n  pure unit\n"⟩],
-                     good := [⟨"Good.purs", "main = do\n  _ <- saveUser user\n  pure unit\n" ++
-                       "fresh m = case m.preview of\n  Just request | M.Ready cached _ <- try m.preview -> Nothing\n  _ -> Just m\n" ++
-                       "pick m\n  | cond m\n  , Tuple a _ <- try m.pair = a\n  | otherwise = m.fallback\n"⟩] }),
-      (boundAfterDo, { bad := [⟨"Bad.purs", "run = do _ <- attempt (saveUser user)\n"⟩],
-                       good := [⟨"Good.purs", "run = do _ <- saveUser user\n"⟩] })] ++
-    swallowed .lean (.anyOf [.segment "toBaseIO", .word .identifier "IO.wait", .word .identifier "IO.waitAny"]) [
-      (discarded, { bad := [⟨"Bad.lean", "def run (task : Task (Except IO.Error Unit)) : IO Unit := discard <| IO.wait task\n"⟩],
-                    good := [⟨"Good.lean", "def run : IO Unit := discard <| save\ndef wait (task : Task (Except IO.Error Unit)) : IO Unit := " ++
-                      "discard <| IO.ofExcept (← IO.wait task)\n"⟩] }),
-      (letWildcard, { bad := [⟨"Bad.lean", "def run : IO Unit := do\n  let _ ← save.toBaseIO\n  pure ()\n"⟩],
-                      good := [⟨"Good.lean", "def run : IO Unit := do\n  let _ ← save\n  pure ()\ndef label := \"let _ ← x.toBaseIO\"\n"⟩] }),
-      (discarded ++ projected, { bad := [⟨"Bad.lean", "def run : IO Unit := discard <| (IO.FS.removeFile path).toBaseIO\n"⟩],
-                                 good := [⟨"Good.lean", "def run : IO Unit := discard <| (IO.FS.removeFile path)\n"⟩] }),
-      (letWildcard ++ projected, { bad := [⟨"Bad.lean", "def run : IO Unit := do\n  let _ ← (IO.FS.removeFile path).toBaseIO\n  pure ()\n"⟩],
-                                   good := [⟨"Good.lean", "def run : IO Unit := do\n  let r ← (IO.FS.removeFile path).toBaseIO\n" ++
-                                     "  match r with\n  | .ok () => pure ()\n  | .error e => throw e\n"⟩] })]
-  hasChecks := by simp [swallowed]
+  checks := [
+    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code (dropped ++ [capturing]))
+      examples := [{ bad := [⟨"Bad.hs", "main = do\n  void $ liftIO $ try (removeFile path)\n  _ <- tryJust missing (removeFile path)\n" ++
+                               "  mapM_ (try . removeFile) paths\n"⟩,
+                             ⟨"Bad.purs", "main = launchAff_ (attempt (saveUser user))\nsave = void <<< attempt\n"⟩],
+                     good := [⟨"Good.hs", "main = do\n  result <- try (removeFile path)\n  either report pure result\n  _ <- forkIO worker\n  void (forkIO worker)\n"⟩,
+                              ⟨"Good.purs", "fresh m = case m.preview of\n  Just request | M.Ready cached _ <- try m.preview -> Nothing\n  _ -> Just m\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code ([capturing, .skipBalanced] ++ sequenced))
+      examples := [{ bad := [⟨"Bad.hs", "main = try (removeFile path) >> pure ()\n"⟩],
+                     good := [⟨"Good.hs", "main = try (removeFile path >> pure ()) >>= either report pure\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code ([capturing, .exact (.kind .identifier)] ++ sequenced))
+      examples := [{ bad := [⟨"Bad.purs", "main = attempt save *> pure unit\n"⟩],
+                     good := [⟨"Good.purs", "main = attempt save >>= either report pure\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.lean] .code (leanDropped ++ [leanCapturing]))
+      examples := [{ bad := [⟨"Bad.lean", "def run (task : Task (Except IO.Error Unit)) : IO Unit := do\n  discard <| IO.wait task\n" ++
+                               "  let _ := (← save.toBaseIO)\n  _ ← EIO.toBaseIO save\n"⟩],
+                     good := [⟨"Good.lean", "def run (task : Task (Except IO.Error Unit)) : IO Unit := do\n  discard <| save\n" ++
+                       "  discard <| IO.ofExcept (← IO.wait task)\n  let _ ← save\n  match ← save.toBaseIO with\n  | .error _ => pure ()\n  | .ok _ => pure ()\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.lean] .code
+        [names .identifier ["discard", "_"], .gap 3, .skipBalanced, .exact (.word .symbol "."), .exact (.segment "toBaseIO")])
+      examples := [{ bad := [⟨"Bad.lean", "def run : IO Unit := do\n  discard (IO.FS.removeFile path).toBaseIO\n" ++
+                               "  let _ ← (IO.FS.removeFile path).toBaseIO\n"⟩],
+                     good := [⟨"Good.lean", "def run : IO Unit := do\n  let r ← (IO.FS.removeFile path).toBaseIO\n  IO.ofExcept r\n"⟩] }] }]
 
 def literalBranch : List Piece :=
   [.exact (.kind .text)] ++ symbols ["->"] ++ [.many (.except (.kind .identifier) (.word .identifier "_"))]
