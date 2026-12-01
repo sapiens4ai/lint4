@@ -19,5 +19,5 @@ while read -r _ local _ remote; do
   echo "lint4: $outcome"
   [ "$outcome" = passed ] || status=1
 done
-[ "$status" = 0 ] || echo "lint4: push stopped; fix the findings above or push with --no-verify"
+[ "$status" = 0 ] || echo "lint4: push stopped; fix the findings above"
 exit $status
