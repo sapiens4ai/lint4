@@ -111,7 +111,10 @@ def untypedFfi : Rule where
 
 def keyOperators : Piece := .anyOf [.word .symbol ".:", .word .symbol ".:?", .word .symbol ".:!"]
 
-def lookups : Piece := .anyOf (["lookup", "findWithDefault", "member"].map .segment)
+def keyLookup (lookup : TokenShape) : List Piece :=
+  [.anyOf [lookup, .segment "findWithDefault", .segment "member"], .exact (.except (.kind .text) (.word .text "\"\"")), .exact (.kind .identifier)]
+
+def qualified (name : String) : TokenShape := .except (.segment name) (.word .identifier name)
 
 def decoders : Region := .without (["withObject", "parseJSON", "decodeJson"].map .segment)
 
@@ -126,11 +129,14 @@ def jsonKeyLookup : Rule where
                        "hint = \"o .: \\\"name\\\"\"\nuser :: Value -> Parser User\nuser = withObject \"User\" $ \\o -> do\n" ++
                        " name <- o .: \"name\"\n pure (User name)\n where\n nick = withObject \"Nick\" (\\o -> o .:? \"nick\")\n"⟩,
                               ⟨"Good.purs", "decodeUser json = do\n  o <- decodeJson json\n  name <- o .: \"name\"\n  pure { name }\n"⟩] }] },
-    { detector := .fixed .couldBeBetter (.tokens [.haskell, .purescript] decoders [lookups, .exact (.except (.kind .text) (.word .text "\"\"")),
-        .exact (.kind .identifier)])
+    { detector := .fixed .couldBeBetter (.tokens [.haskell] decoders (keyLookup (qualified "lookup")))
       examples := [{ bad := [⟨"Bad.hs", "userName o = KM.lookup \"name\" o\n"⟩],
                      good := [⟨"Good.hs", "userName key o = KM.lookup key o\n" ++
-                       "instance FromJSON User where\n  parseJSON = withObject \"User\" $ \\o -> maybe empty pure (KM.lookup \"name\" o)\n"⟩] }] }]
+                       "instance FromJSON User where\n  parseJSON = withObject \"User\" $ \\o -> maybe empty pure (KM.lookup \"name\" o)\n" ++
+                       "origin headers = lookup \"Origin\" headers\nsearchPath environment = lookup \"PATH\" environment\n"⟩] }] },
+    { detector := .fixed .couldBeBetter (.tokens [.purescript] decoders (keyLookup (.segment "lookup")))
+      examples := [{ bad := [⟨"Bad.purs", "chatKey o = O.lookup \"chatKey\" o\nnick o = lookup \"nick\" o\n"⟩],
+                     good := [⟨"Good.purs", "field key o = O.lookup key o\n"⟩] }] }]
 
 def rules : List Rule := [ffi, json, hardcodedEndpoint, untypedFfi, jsonKeyLookup]
 
