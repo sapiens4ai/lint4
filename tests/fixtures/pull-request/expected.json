@@ -8,5 +8,6 @@
  ],
  "errors": [],
  "skipped": [
-  {"path": "node_modules/pkg/index.js", "reason": "vendored"}
+  {"path": "node_modules/pkg/index.js", "reason": "vendored"},
+  {"path": "src/Schema.hs", "reason": "generated"}
  ]}

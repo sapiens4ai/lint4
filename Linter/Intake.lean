@@ -1,4 +1,5 @@
 import Linter.Domain
+import Linter.Lexer
 import Linter.Intake.Diff
 import Linter.Intake.Archive
 
@@ -12,11 +13,11 @@ structure Foreign where
   language : Language
 
 inductive Marker where
-  | header (lines : Nat) (phrases : List (List String))
+  | header (phrases : List (List String))
   | minified (languages : List Language) (maxLines : Nat) (longest : Nat)
 
 def Marker.reason : Marker → Skip
-  | .header _ _ => .generated
+  | .header _ => .generated
   | .minified _ _ _ => .minified
 
 structure Policy where
@@ -73,9 +74,10 @@ def kindOf (foreign : Foreign) (hosted : String → Bool) (path : String) : Opti
   | none => none
 
 def marks (language : Language) (code : String) : Marker → Bool
-  | .header count phrases =>
-    let head := String.intercalate "\n" ((code.splitOn "\n").take count)
-    phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
+  | .header phrases =>
+    (lexFile language code).toOption.any fun tokens =>
+      let head := String.join ((tokens.takeWhile (·.kind == .comment)).toList.map (·.text))
+      phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
   | .minified languages maxLines longest =>
     let lines := (code.trimAsciiEnd.toString.splitOn "\n")
     languages.contains language && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
