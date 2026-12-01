@@ -32,7 +32,8 @@ for case in "$root"/tests/fixtures/*/; do
 done
 
 while IFS=$'\t' read -r input message; do
-  lint "$root/tests/rejected/$input"
+  case="$root/tests/rejected/$input"
+  if [ -f "$case/input.diff" ]; then lint "$case/files" --diff "$case/input.diff"; else lint "$case"; fi
   code=$?
   actual=$(cat "$work/stderr")
   if [ "$code" = 2 ] && [ ! -s "$work/stdout" ] && [[ "$actual" == $message ]]; then

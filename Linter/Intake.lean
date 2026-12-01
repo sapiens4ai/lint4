@@ -45,6 +45,8 @@ inductive IntakeError where
   | oversized (excess : Excess)
   | escaping (entry : String)
   | nothing
+  | missing (path : String)
+  | differs (path : String)
 
 def IntakeError.message : IntakeError → String
   | .unpack archive detail => s!"cannot unpack {archive}: {detail}"
@@ -56,6 +58,8 @@ def IntakeError.message : IntakeError → String
   | .oversized excess => excess.message
   | .escaping entry => s!"archive entry {entry} points outside the archive"
   | .nothing => "nothing to check: the archive has no .hs, .purs, .lean or .js files"
+  | .missing path => s!"the diff changes {path} but the archive does not contain it: send the archive and the diff of one commit"
+  | .differs path => s!"{path} in the archive differs from the diff: send the archive and the diff of one commit"
 
 inductive Kind where
   | source (language : Language)
@@ -157,11 +161,14 @@ def edited (changes : List Changed) : List (String × Changed) :=
 def addedLines (changes : List Changed) : List AddedLines :=
   (edited changes).map fun (path, changed) => ⟨path, changed.added.toList⟩
 
-def rebuild (policy : Policy) (changes : List Changed) : Submission :=
+def changedSources (policy : Policy) (changes : List Changed) : List Discovered × List (Kind × SourceFile) :=
   let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
   let (vendored, kept) := unvendored policy (·.path) sources
-  let found := kept.filterMap fun source => (kindOf policy.foreign (fun _ => true) source.path).map (place policy · source)
-  ⟨.fragment (vendored ++ found), .added (addedLines changes)⟩
+  (vendored, kept.filterMap fun source => (kindOf policy.foreign (fun _ => true) source.path).map (·, source))
+
+def rebuild (policy : Policy) (changes : List Changed) : Submission :=
+  let (vendored, sources) := changedSources policy changes
+  ⟨.fragment (vendored ++ sources.map fun (kind, source) => place policy kind source), .added (addedLines changes)⟩
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -192,24 +199,32 @@ def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (Li
     | .dir => measured root fuel ((← path.readDir).toList.map (·.path) ++ pending) (listed 0)
     | .file | .symlink | .other => measured root fuel pending (listed metadata.byteSize.toNat)
 
-def extracted (policy : Policy) (archive dir : FilePath) : IO (Except IntakeError Codebase) := do
+def disagreement (root : FilePath) (expected : SourceFile) : IO (Option IntakeError) := do
+  let path := root / expected.path
+  if !(← path.pathExists) then return some (.missing expected.path)
+  if (← path.symlinkMetadata).type == .symlink then return none
+  match ← readSource root path with
+  | .ok code => pure (if diffLines code == diffLines expected.code then none else some (.differs expected.path))
+  | .error _ => pure (some (.differs expected.path))
+
+def extracted (policy : Policy) (archive : FilePath) (expected : List SourceFile) (dir : FilePath) : IO (Except IntakeError Codebase) := do
   let out ← IO.Process.output { cmd := "unzip", args := #["-qq", archive.toString, "-d", dir.toString] }
   let root ← IO.FS.realPath dir
   if let some problem := excess policy.limits ((← measured root (policy.limits.entries + 2) [root] []).reverse) then
     return .error (.oversized problem)
   if out.exitCode != 0 then return .error (.unpack archive out.stderr.trimAscii.toString)
-  let codebase ← collect policy root
-  return if codebase.found.any isChecked then .ok codebase else .error .nothing
+  if let some problem ← expected.findSomeM? (disagreement root) then return .error problem
+  return .ok (← collect policy root)
 
-def unpacked (policy : Policy) (archive : FilePath) : IO (Except IntakeError Codebase) := do
+def unpacked (policy : Policy) (archive : FilePath) (expected : List SourceFile) : IO (Except IntakeError Codebase) := do
   let listing ← IO.Process.output { cmd := "unzip", args := #["-Z", "-s", archive.toString] }
   if listing.exitCode > 1 then return .error (.unpack archive (listing.stderr ++ listing.stdout).trimAscii.toString)
   match admitted policy.limits (entries listing.stdout) with
   | .error problem => pure (.error problem)
-  | .ok () => IO.FS.withTempDir (extracted policy archive)
+  | .ok () => IO.FS.withTempDir (extracted policy archive expected)
 
-def project (policy : Policy) (archive : FilePath) : ExceptT IntakeError IO Codebase := ExceptT.mk do
-  match ← (unpacked policy archive).toBaseIO with
+def project (policy : Policy) (archive : FilePath) (expected : List SourceFile) : ExceptT IntakeError IO Codebase := ExceptT.mk do
+  match ← (unpacked policy archive expected).toBaseIO with
   | .ok result => pure result
   | .error problem => pure (.error (.unpack archive (toString problem)))
 
@@ -219,8 +234,14 @@ def changesOf (source : DiffSource) : ExceptT IntakeError IO (List Changed) := E
   | .error problem => pure (.error (.unreadable (sourceName source) (toString problem)))
 
 def read (policy : Policy) : Input → IO (Except IntakeError Submission)
-  | .archive archive => ((fun codebase => ⟨.project codebase, .all⟩) <$> project policy archive).run
+  | .archive archive => ExceptT.run do
+    let codebase ← project policy archive []
+    if !codebase.found.any isChecked then throw .nothing
+    pure ⟨.project codebase, .all⟩
   | .diff source => (rebuild policy <$> changesOf source).run
-  | .scoped archive source => ((fun codebase lines => ⟨.project codebase, .added lines⟩) <$> project policy archive <*> (addedLines <$> changesOf source)).run
+  | .scoped archive source => ExceptT.run do
+    let changes ← changesOf source
+    let codebase ← project policy archive ((changedSources policy changes).2.map (·.2))
+    pure ⟨.project codebase, .added (addedLines changes)⟩
 
 end Linter.Intake
