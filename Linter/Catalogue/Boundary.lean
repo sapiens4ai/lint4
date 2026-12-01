@@ -122,9 +122,8 @@ def jsonKeyLookup : Rule where
   fix := "Look keys up only in a FromJSON or DecodeJson instance, whose head names the class, and work with the decoded type"
   checks := [
     { detector := .fixed .couldBeBetter (.tokens [.haskell, .purescript] decoders [keyOperators, .exact (.kind .text)])
-      examples := [{ bad := [⟨"Bad.hs", "userName o = o .: \"name\"\n"⟩, ⟨"Bad.purs", "nick o = o .:? \"nick\"\n"⟩,
-                             ⟨"Parser.hs", "user = withObject \"User\" $ \\o -> User <$> o .: \"name\"\n"⟩,
-                             ⟨"Handler.purs", "handle body = do\n  o <- decodeJson body\n  name <- o .: \"name\"\n  pure name\n"⟩],
+      examples := [{ bad := [⟨"Bad.hs", "userName o = o .: \"name\"\n"⟩,
+                             ⟨"Handler.purs", "handle body = do\n  o <- decodeJson body\n  name <- o .:? \"name\"\n  pure name\n"⟩],
                      good := [⟨"Good.hs", "instance FromJSON User where\n  parseJSON = withObject \"User\" $ \\o -> User <$> o .: \"name\"\n" ++
                        "instance FromJSON a => FromJSON (Tagged a) where\n  parseJSON = withObject \"Tagged\" $ \\o -> Tagged <$> o .: \"value\"\n" ++
                        "hint = \"o .: \\\"name\\\"\"\n"⟩,

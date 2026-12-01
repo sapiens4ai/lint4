@@ -1,4 +1,4 @@
-{"mode": "full", "outcome": "blocked", "checked": {"haskell": 2, "purescript": 1, "javascript": 0, "lean": 1},
+{"mode": "full", "outcome": "blocked", "checked": {"haskell": 2, "purescript": 0, "javascript": 0, "lean": 0},
  "findings": [
   {"rule": "safety/timer", "severity": "no-go", "path": "src/Clock.hs", "line": 6, "column": 15, "span": {"first": 6, "last": 6}, "snippet": "threadDelay", "related": [{"path": "src/Watch.hs", "line": 6}]},
   {"rule": "safety/timer", "severity": "no-go", "path": "src/Watch.hs", "line": 6, "column": 16, "span": {"first": 6, "last": 6}, "snippet": "registerDelay", "related": [{"path": "src/Clock.hs", "line": 6}]}

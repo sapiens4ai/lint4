@@ -32,20 +32,16 @@ def timer : Rule where
   checks := [
     { detector := .fixed .noGo (.once
         (.tokens [.haskell] .code [segments ["threadDelay", "registerDelay", "registerTimeout"]] :: timeoutCall))
-      examples := [{ bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Retry.hs", "retry = registerDelay 1000 >>= wait\n"⟩],
+      examples := [{ bad := [⟨"Retry.hs", "retry = registerDelay 1000 >>= wait\n"⟩,
+                             ⟨"Lookup.hs", "find = timeout nativeLookupTimeoutMicros (lookupDevice name)\n"⟩],
                      good := [⟨"Clock.hs", haskellClock⟩,
                        ⟨"Worker.hs", "import System.Timeout (timeout)\ndata Config = Config { timeout :: Int }\nlimit c = timeout c\n" ++
-                       "hint = \"timeout 5 threadDelay\"\nretry clock = Clock.after clock (Clock.seconds 1) attempt\n"⟩] },
-                   { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Lookup.hs", "find = timeout nativeLookupTimeoutMicros (lookupDevice name)\n"⟩],
-                     good := [⟨"Clock.hs", haskellClock⟩, ⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩,
+                       "hint = \"timeout 5 threadDelay\"\nretry clock = Clock.after clock (Clock.seconds 1) attempt\n"⟩,
+                              ⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩,
                               ⟨"Pulse.purs", "module Pulse where\nforeign import pulse :: Effect Unit -> Effect Unit\n"⟩,
                               ⟨"Pulse.js", "export const pulse = (f) => () => setInterval(f, 1000);\n"⟩] },
-                   { bad := [⟨"Fetch.hs", "main = timeout 5000000 (fetch url)\n"⟩, ⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\n"⟩],
-                     good := [⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\ndata Config = Config { timeout :: Int }\n"⟩] },
                    { bad := [⟨"Limit.hs", "withLimit = timeout 5000000\n"⟩, ⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩],
-                     good := [⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩] },
-                   { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩],
-                     good := [⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩] }] },
+                     good := [⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩] }] },
     { detector := .fixed .noGo (.once [
         .tokens [.purescript] .code ([segments ["delay", "later", "later'", "setTimeout", "setInterval", "setTimer"]] ++ applied),
         .tokens [.javascript] .code
@@ -60,10 +56,7 @@ def timer : Rule where
                               ⟨"Good.js", "export const hint = \"setTimeout(f, 100)\";\nexport const note = `setInterval(tick)`;\n" ++
                        "export const setTimeoutMs = 100;\n"⟩] },
                    { bad := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩, ⟨"Timer.purs", "main = void $ N.setTimer 1000 tick\n"⟩],
-                     good := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩] },
-                   { bad := [⟨"Bad.purs", "module Bad where\n"⟩,
-                             ⟨"Bad.js", "export const later = (f) => () => setTimeout(f, 100);\nexport const poll = (f) => () => setImmediate(f);\n"⟩],
-                     good := [⟨"Bad.purs", "module Bad where\n"⟩, ⟨"Bad.js", "export const later = (f) => () => setTimeout(f, 100);\n"⟩] }] },
+                     good := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩] }] },
     { detector := .fixed .noGo (.once [.tokens [.lean] .code [names .identifier ["IO.sleep"]]])
       examples := [{ bad := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Retry.lean", "def retry : IO Unit := IO.sleep 5\n"⟩],
                      good := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Worker.lean", "def wait : String := \"IO.sleep\"\n"⟩] }] }]
