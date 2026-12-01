@@ -44,7 +44,7 @@ def jsonModules : List String := ["", "A.", "J.", "Aeson.", "JSON.", "Json.", "D
 
 def eitherDecode : Rule where
   id := ⟨.errors, "either-decode"⟩
-  why := "decode returns Nothing and throws away the reason the input was rejected"
+  why := "Aeson's decode returns Nothing and throws away the reason the input was rejected"
   fix := "Use eitherDecode and handle the parse error"
   checks := [
     { detector := .fixed .noGo (.tokens [.haskell] .code [names .identifier (jsonModules.flatMap fun qualifier =>

@@ -8,7 +8,10 @@ def usage : String := "usage: linter check --archive FILE.zip | linter check --d
 def flagged (rule : Rule) (files : List SourceFile) : Nat :=
   ((Verdict.report [rule] ⟨.project (Intake.discover Catalogue.discovery files), .all⟩).findings.filter (·.rule == rule.id)).length
 
+def sentence (text : String) : Bool := text.toList.head?.any Char.isUpper && !text.endsWith "."
+
 def failures (rule : Rule) : List String :=
+  (if sentence rule.why && sentence rule.fix then [] else [s!"{rule.id.word}: why and fix must be capitalised sentences without a final full stop"]) ++
   rule.checks.flatMap fun check => check.examples.flatMap fun sample =>
     (if flagged rule sample.bad == 0 then [s!"{rule.id.word}: bad example not flagged"] else []) ++
     (if flagged rule sample.good != 0 then [s!"{rule.id.word}: good example flagged"] else [])
