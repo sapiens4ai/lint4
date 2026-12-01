@@ -32,14 +32,34 @@ jobs:
             m=$(git merge-base "$b" HEAD 2>/dev/null) && echo "$(git rev-list --count "$m"..HEAD) $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
           git -c core.quotePath=false diff --no-color --unified=100000 "$BASE" HEAD > change.diff
           [ -s change.diff ] || { echo "Nothing changed"; exit 0; }
-          jq -n --rawfile archive <(git archive --format=zip HEAD | base64) --rawfile diff change.diff \
-            '{archive: $archive, diff: $diff}' > request.json
-          status=$(curl -sS --compressed --retry 2 --retry-all-errors --max-time 120 \
-            --data-binary @request.json -o report.json -w '%{http_code}' "$URL/scoped")
-          [ "$status" = 200 ] || { echo "::error title=lint4::HTTP $status $(cat report.json)"; exit 1; }
-          jq -r 'def data: gsub("%"; "%25") | gsub("\n"; "%0A"); .findings[] | "::\({"no-go":"error","warning":"warning"}[.severity] // "notice") file=\(.path),line=\(.line),col=\(.column),title=\(.rule)::\(.snippet | data). \(.why). \(.fix)"' report.json
-          jq -r '.errors[] | "::error file=\(.path),title=lint4::\(.message)"' report.json
-          jq -r '.skipped[]? | "::notice file=\(.path),title=lint4::skipped as \(.reason)"' report.json
-          outcome=$(jq -r .outcome report.json)
+          specs=$(git ls-tree -r --name-only HEAD | sed -nE 's/.*\.(hs|purs|lean|js)$/*.\1/p' | sort -u)
+          endpoint=diff
+          type=text/plain
+          cp change.diff request
+          if [ -n "$specs" ]; then
+            set -f
+            git archive --format=zip HEAD -- $specs | base64 -w 0 > archive.b64
+            set +f
+            jq -n --rawfile archive archive.b64 --rawfile diff change.diff '{archive: $archive, diff: $diff}' > scoped.json
+            if [ "$(wc -c < scoped.json)" -le 6000000 ]; then
+              endpoint=scoped
+              type=application/json
+              mv scoped.json request
+            else
+              echo "::warning title=lint4::the archive and diff exceed 6000000 bytes, so only the diff is checked"
+            fi
+          fi
+          status=$(curl -sS --compressed --retry 2 --retry-all-errors --max-time 120 -H "content-type: $type" \
+            --data-binary @request -o report.json -w '%{http_code}' "$URL/$endpoint" || true)
+          outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' report.json 2> /dev/null) || {
+            echo "::error title=lint4::no report from /$endpoint: HTTP $status $(head -c 500 report.json 2> /dev/null | tr '\n' ' ')"; exit 1; }
+          jq -r 'def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
+            def level: {"no-go": "error", "warning": "warning"}[.] // "notice";
+            def also: if (.related // []) == [] then "" else ". Also at " + ([.related[] | "\(.path):\(.line)"] | join(", ")) end;
+            (.findings[] | "::\(.severity | level) file=\(.path | property),line=\(.line),col=\(.column),title=\(.rule | property)::" +
+              ("\(.snippet). \(.why). \(.fix)\(also)" | data)),
+            (.errors[] | "::error file=\(.path | property),title=lint4::\(.message | data)"),
+            (.skipped[]? | "::notice file=\(.path | property),title=lint4::\("skipped as \(.reason)" | data)")' report.json
           echo "lint4: $outcome"
           [ "$outcome" = passed ]

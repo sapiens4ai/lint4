@@ -1,25 +1,47 @@
 #!/bin/bash
 set -uo pipefail
 url="${LINT4_URL:-https://dev.sapiens4.ai/lint4}"
+limit=6000000
 zero=0000000000000000000000000000000000000000
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 status=0
 while read -r _ local _ remote; do
   [ "$local" = "$zero" ] && continue
   base="$remote"
   [ "$base" = "$zero" ] && base=$(for b in origin/dev origin/main; do
     m=$(git merge-base "$b" "$local" 2>/dev/null) && echo "$(git rev-list --count "$m".."$local") $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
-  report=$(jq -n --rawfile archive <(git archive --format=zip "$local" | base64) \
-      --rawfile diff <(git -c core.quotePath=false diff --no-color --unified=100000 "$base" "$local") '{archive: $archive, diff: $diff}' \
-    | curl -sS --compressed --max-time 60 --data-binary @- "$url/scoped") || { echo "lint4: service unreachable, push allowed"; continue; }
-  if ! outcome=$(jq -er .outcome <<< "$report" 2>/dev/null); then
-    jq -r '.error // .' <<< "$report" 2>/dev/null | sed 's/^/lint4: /'
+  git -c core.quotePath=false diff --no-color --unified=100000 "$base" "$local" > "$work/diff"
+  [ -s "$work/diff" ] || continue
+  specs=$(git ls-tree -r --name-only "$local" | sed -nE 's/.*\.(hs|purs|lean|js)$/*.\1/p' | sort -u)
+  endpoint=diff
+  type=text/plain
+  cp "$work/diff" "$work/request"
+  if [ -n "$specs" ]; then
+    set -f
+    git archive --format=zip "$local" -- $specs | base64 > "$work/archive"
+    set +f
+    jq -n --rawfile archive "$work/archive" --rawfile diff "$work/diff" '{archive: $archive, diff: $diff}' > "$work/scoped"
+    if [ "$(wc -c < "$work/scoped")" -le "$limit" ]; then
+      endpoint=scoped
+      type=application/json
+      mv "$work/scoped" "$work/request"
+    else
+      echo "lint4: the archive and diff exceed $limit bytes, so only the diff is checked"
+    fi
+  fi
+  report=$(curl -sS --compressed --max-time 60 -H "content-type: $type" --data-binary @"$work/request" "$url/$endpoint" 2>&1)
+  if ! outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' <<< "$report" 2>/dev/null); then
+    echo "lint4: no report from $url/$endpoint: $(head -c 300 <<< "$report")"
+    status=1
     continue
   fi
-  jq -r '.findings[] | "\(.severity)\t\(.path):\(.line):\(.column)\t\(.rule)\n\t\(.snippet)\n\t\(.why). \(.fix)"' <<< "$report"
+  jq -r '.findings[] | "\(.severity)\t\(.path):\(.line):\(.column)\t\(.rule)\n\t\(.snippet)\n\t\(.why). \(.fix)" +
+    (if (.related // []) == [] then "" else "\n\talso at " + ([.related[] | "\(.path):\(.line)"] | join(", ")) end)' <<< "$report"
   jq -r '.errors[] | "error\t\(.path)\t\(.message)"' <<< "$report"
   jq -r '.skipped[]? | "skipped\t\(.path)\t\(.reason)"' <<< "$report"
   echo "lint4: $outcome"
   [ "$outcome" = passed ] || status=1
 done
-[ "$status" = 0 ] || echo "lint4: push stopped; fix the findings above"
+[ "$status" = 0 ] || echo "lint4: push stopped; fix the problems above"
 exit $status
