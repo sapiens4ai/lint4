@@ -18,9 +18,9 @@ def before (a b : Finding) : Bool :=
   else if a.column != b.column then a.column < b.column
   else a.rule.word < b.rule.word
 
-def outcome (findings : List Finding) (errors : List FileError) : Outcome :=
+def outcome (findings : List Finding) (errors : List FileError) (unchecked : List Skipped) : Outcome :=
   if findings.any (·.severity == .noGo) then .blocked
-  else if errors.isEmpty then .passed
+  else if errors.isEmpty && unchecked.isEmpty then .passed
   else .incomplete
 
 def touches (added : List AddedLines) (finding : Finding) : Bool :=
@@ -55,6 +55,10 @@ def skippedFile : Discovered → List Skipped
   | .skipped file => [file]
   | .checked _ | .unreadable _ _ | .orphan _ => []
 
+def unchecked : Focus → List Skipped → List Skipped
+  | .all, _ => []
+  | .added _, skipped => skipped
+
 def report (rules : List Rule) (submission : Submission) : Report :=
   let found := submission.coverage.codebase.found
   let files := found.flatMap checkedFile
@@ -63,7 +67,7 @@ def report (rules : List Rule) (submission : Submission) : Report :=
   let languages := found.flatMap counted
   let checked := Language.all.map fun language => (language, (languages.filter (· == language)).length)
   let skipped := (((found.flatMap skippedFile).filter (shown submission.focus ·.path)).toArray.qsort fun a b => a.path < b.path).toList
-  { mode := submission.mode, outcome := outcome findings errors, checked, findings, errors, skipped }
+  { mode := submission.mode, outcome := outcome findings errors (unchecked submission.focus skipped), checked, findings, errors, skipped }
 
 def relatedJson : List Site → List (String × Json)
   | [] => []
