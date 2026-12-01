@@ -113,17 +113,19 @@ def keyOperators : Piece := .anyOf [.word .symbol ".:", .word .symbol ".:?", .wo
 
 def lookups : Piece := .anyOf (["lookup", "findWithDefault", "member"].map .segment)
 
-def decoders : Region := .outside (.word .identifier "instance")
+def decoders : Region := .without (["withObject", "parseJSON", "decodeJson"].map .segment)
 
 def jsonKeyLookup : Rule where
   id := ⟨.boundary, "json-key-lookup"⟩
   why := "Looking up string keys in the middle of the code spreads the wire format through the domain"
-  fix := "Decode the object once in a FromJSON or DecodeJson instance and work with the decoded type"
+  fix := "Decode the object once in a decoder (a FromJSON or DecodeJson instance, a withObject parser) and work with the decoded type"
   checks := [
     { detector := .fixed .couldBeBetter (.tokens [.haskell, .purescript] decoders [keyOperators, .exact (.kind .text)])
       examples := [{ bad := [⟨"Bad.hs", "userName o = o .: \"name\"\n"⟩, ⟨"Bad.purs", "nick o = o .:? \"nick\"\n"⟩],
                      good := [⟨"Good.hs", "instance FromJSON User where\n  parseJSON = withObject \"User\" $ \\o -> User <$> o .: \"name\"\n" ++
-                       "hint = \"o .: \\\"name\\\"\"\n"⟩] }] },
+                       "hint = \"o .: \\\"name\\\"\"\nuser :: Value -> Parser User\nuser = withObject \"User\" $ \\o -> do\n" ++
+                       " name <- o .: \"name\"\n pure (User name)\n where\n nick = withObject \"Nick\" (\\o -> o .:? \"nick\")\n"⟩,
+                              ⟨"Good.purs", "decodeUser json = do\n  o <- decodeJson json\n  name <- o .: \"name\"\n  pure { name }\n"⟩] }] },
     { detector := .fixed .couldBeBetter (.tokens [.haskell, .purescript] decoders [lookups, .exact (.except (.kind .text) (.word .text "\"\"")),
         .exact (.kind .identifier)])
       examples := [{ bad := [⟨"Bad.hs", "userName o = KM.lookup \"name\" o\n"⟩],

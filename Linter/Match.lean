@@ -147,10 +147,17 @@ def outside (header : TokenShape) (tokens : List Token) : List Token :=
     | .concealed => (kept, now)
   kept.reverse
 
+def declarations (tokens : List Token) : List (List Token) :=
+  tokens.splitBy fun _ token => !startsDeclaration token
+
+def without (marks : List TokenShape) (tokens : List Token) : List Token :=
+  ((declarations tokens).filter fun group => !group.any fun token => marks.any (fits · token)).flatten
+
 def visible : Region → List Token → List Token
   | .hidden, tokens => tokens
   | .anywhere, tokens => code tokens
   | .outside header, tokens => outside header (code tokens)
+  | .without marks, tokens => without marks (code tokens)
 
 def hit (matched : List Token) : Option Hit :=
   match matched.head?, matched.getLast? with
@@ -191,9 +198,6 @@ def denseLines (shapes : List TokenShape) (atLeast : Nat) (file : LexedFile) : L
       let line := first.start.line
       if here.length ≥ atLeast then some ⟨first.start, ⟨line, line⟩, (lines.getD (line - 1) "").trimAscii.toString⟩ else none
     | none => none
-
-def declarations (tokens : List Token) : List (List Token) :=
-  tokens.splitBy fun _ token => !startsDeclaration token
 
 def largeDeclarations (limit : Nat) (file : LexedFile) : List Hit :=
   (declarations (code file.tokens)).filterMap fun group =>
