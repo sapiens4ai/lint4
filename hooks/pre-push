@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 url="${LINT4_URL:-https://dev.sapiens4.ai/lint4}"
-limit=6000000
+limit=5500000
 zero=0000000000000000000000000000000000000000
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -9,9 +9,13 @@ status=0
 while read -r _ local _ remote; do
   [ "$local" = "$zero" ] && continue
   base="$remote"
-  [ "$base" = "$zero" ] && base=$(for b in origin/dev origin/main; do
+  git cat-file -e "$base^{commit}" 2>/dev/null || base=$(for b in origin/dev origin/main origin/HEAD; do
     m=$(git merge-base "$b" "$local" 2>/dev/null) && echo "$(git rev-list --count "$m".."$local") $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
-  git -c core.quotePath=false diff --no-color --unified=100000 "$base" "$local" > "$work/diff"
+  if [ -z "$base" ] || ! git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --unified=100000 "$base" "$local" > "$work/diff"; then
+    echo "lint4: no diff of $local against a known base (origin/dev, origin/main or origin/HEAD)"
+    status=1
+    continue
+  fi
   [ -s "$work/diff" ] || continue
   specs=$(git ls-tree -r --name-only "$local" | sed -nE 's/.*\.(hs|purs|lean|js)$/*.\1/p' | sort -u)
   endpoint=diff
@@ -19,10 +23,16 @@ while read -r _ local _ remote; do
   cp "$work/diff" "$work/request"
   if [ -n "$specs" ]; then
     set -f
-    git archive --format=zip "$local" -- $specs | base64 > "$work/archive"
+    git --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip "$local" -- $specs | base64 > "$work/archive"
+    archived=$?
     set +f
+    if [ "$archived" != 0 ]; then
+      echo "lint4: git archive failed; lint4 needs git 2.40 or newer"
+      status=1
+      continue
+    fi
     jq -n --rawfile archive "$work/archive" --rawfile diff "$work/diff" '{archive: $archive, diff: $diff}' > "$work/scoped"
-    if [ "$(wc -c < "$work/scoped")" -le "$limit" ]; then
+    if [ "$(jq -Rs . < "$work/scoped" | wc -c)" -le "$limit" ]; then
       endpoint=scoped
       type=application/json
       mv "$work/scoped" "$work/request"

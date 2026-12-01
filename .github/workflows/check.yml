@@ -30,7 +30,8 @@ jobs:
           set -euo pipefail
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(for b in origin/dev origin/main "$MAIN"; do
             m=$(git merge-base "$b" HEAD 2>/dev/null) && echo "$(git rev-list --count "$m"..HEAD) $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
-          git -c core.quotePath=false diff --no-color --unified=100000 "$BASE" HEAD > change.diff
+          [ -n "$BASE" ] || { echo "::error title=lint4::no base commit to diff HEAD against"; exit 1; }
+          git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --unified=100000 "$BASE" HEAD > change.diff
           [ -s change.diff ] || { echo "Nothing changed"; exit 0; }
           specs=$(git ls-tree -r --name-only HEAD | sed -nE 's/.*\.(hs|purs|lean|js)$/*.\1/p' | sort -u)
           endpoint=diff
@@ -38,15 +39,16 @@ jobs:
           cp change.diff request
           if [ -n "$specs" ]; then
             set -f
-            git archive --format=zip HEAD -- $specs | base64 -w 0 > archive.b64
+            git --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip HEAD -- $specs | base64 -w 0 > archive.b64 ||
+              { echo "::error title=lint4::git archive failed; lint4 needs git 2.40 or newer"; exit 1; }
             set +f
             jq -n --rawfile archive archive.b64 --rawfile diff change.diff '{archive: $archive, diff: $diff}' > scoped.json
-            if [ "$(wc -c < scoped.json)" -le 6000000 ]; then
+            if [ "$(jq -Rs . < scoped.json | wc -c)" -le 5500000 ]; then
               endpoint=scoped
               type=application/json
               mv scoped.json request
             else
-              echo "::warning title=lint4::the archive and diff exceed 6000000 bytes, so only the diff is checked"
+              echo "::warning title=lint4::the archive and diff exceed 5500000 bytes, so only the diff is checked"
             fi
           fi
           status=$(curl -sS --compressed --retry 2 --retry-all-errors --max-time 120 -H "content-type: $type" \
