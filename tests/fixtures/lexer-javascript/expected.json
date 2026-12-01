@@ -1,8 +1,8 @@
 {"mode": "full", "outcome": "blocked", "checked": {"haskell": 0, "purescript": 2, "javascript": 2, "lean": 0},
  "findings": [
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 4, "column": 35, "span": {"first": 4, "last": 4}, "snippet": "setTimeout ( — also at src/Text.js:5, src/Text.js:6"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 5, "column": 21, "span": {"first": 5, "last": 5}, "snippet": "setTimeout ( — also at src/Text.js:4, src/Text.js:6"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 6, "column": 30, "span": {"first": 6, "last": 6}, "snippet": "setInterval ( — also at src/Text.js:4, src/Text.js:5"}
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 4, "column": 35, "span": {"first": 4, "last": 4}, "snippet": "setTimeout (", "related": [{"path": "src/Text.js", "line": 5}, {"path": "src/Text.js", "line": 6}]},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 5, "column": 21, "span": {"first": 5, "last": 5}, "snippet": "setTimeout (", "related": [{"path": "src/Text.js", "line": 4}, {"path": "src/Text.js", "line": 6}]},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 6, "column": 30, "span": {"first": 6, "last": 6}, "snippet": "setInterval (", "related": [{"path": "src/Text.js", "line": 4}, {"path": "src/Text.js", "line": 5}]}
  ],
  "errors": [
   {"path": "src/Broken.js", "message": "2:1: unterminated template literal"}

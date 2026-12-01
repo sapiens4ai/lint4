@@ -6,7 +6,7 @@ open Linter
 def usage : String := "usage: linter check --archive FILE.zip | linter check --diff FILE|- | linter check --archive FILE.zip --diff FILE|- | linter selftest"
 
 def flagged (rule : Rule) (files : List SourceFile) : Nat :=
-  ((Verdict.report [rule] (.full (Intake.discover Catalogue.discovery files))).findings.filter (·.rule == rule.id)).length
+  ((Verdict.report [rule] ⟨.project (Intake.discover Catalogue.discovery files), .all⟩).findings.filter (·.rule == rule.id)).length
 
 def failures (rule : Rule) : List String :=
   rule.checks.flatMap fun check => check.examples.flatMap fun sample =>

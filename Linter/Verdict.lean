@@ -5,11 +5,12 @@ namespace Linter.Verdict
 
 open Lean Linter
 
-def findingsIn (mode : Mode) (codebase : Codebase) (files : List CheckedFile) (rule : Rule) : List Finding :=
-  (rule.checks.filter (Match.runsIn mode ·.detector)).flatMap fun check =>
-    (Match.detectorHits mode codebase check.detector files).map fun placed =>
+def findingsIn (coverage : Coverage) (files : List CheckedFile) (rule : Rule) : List Finding :=
+  rule.checks.flatMap fun check =>
+    (Match.detectorHits coverage check.detector files).map fun placed =>
       { rule := rule.id, severity := placed.severity, path := placed.path, line := placed.hit.start.line,
-        column := placed.hit.start.column, span := placed.hit.span, snippet := placed.hit.snippet.replace "\r" "", why := rule.why, fix := rule.fix }
+        column := placed.hit.start.column, span := placed.hit.span, snippet := placed.hit.snippet.replace "\r" "",
+        related := placed.hit.related, why := rule.why, fix := rule.fix }
 
 def before (a b : Finding) : Bool :=
   if a.path != b.path then a.path < b.path
@@ -25,6 +26,17 @@ def outcome (findings : List Finding) (errors : List FileError) : Outcome :=
 def touches (added : List AddedLines) (finding : Finding) : Bool :=
   added.any fun entry =>
     entry.path == finding.path && entry.lines.any fun line => finding.span.first ≤ line && line ≤ finding.span.last
+
+def touchesPath (added : List AddedLines) (path : String) : Bool :=
+  added.any fun entry => entry.path == path || entry.path.startsWith (path ++ "/")
+
+def kept : Focus → Finding → Bool
+  | .all, _ => true
+  | .added lines, finding => touches lines finding
+
+def shown : Focus → String → Bool
+  | .all, _ => true
+  | .added lines, path => touchesPath lines path
 
 def checkedFile : Discovered → List CheckedFile
   | .checked file | .orphan file => [file]
@@ -43,33 +55,30 @@ def skippedFile : Discovered → List Skipped
   | .skipped file => [file]
   | .checked _ | .unreadable _ _ | .orphan _ => []
 
-def touchesPath (added : List AddedLines) (path : String) : Bool :=
-  added.any fun entry => entry.path == path || entry.path.startsWith (path ++ "/")
-
-def assess (mode : Mode) (rules : List Rule) (codebase : Codebase) (keep : Finding → Bool) (shown : String → Bool) : Report :=
-  let files := codebase.found.flatMap checkedFile
-  let findings := ((rules.flatMap (findingsIn mode codebase files)).filter keep).toArray.qsort before |>.toList
-  let errors := (((codebase.found.flatMap unreadable).filter (shown ·.path)).toArray.qsort fun a b => a.path < b.path).toList
-  let languages := codebase.found.flatMap counted
+def report (rules : List Rule) (submission : Submission) : Report :=
+  let found := submission.coverage.codebase.found
+  let files := found.flatMap checkedFile
+  let findings := ((rules.flatMap (findingsIn submission.coverage files)).filter (kept submission.focus)).toArray.qsort before |>.toList
+  let errors := (((found.flatMap unreadable).filter (shown submission.focus ·.path)).toArray.qsort fun a b => a.path < b.path).toList
+  let languages := found.flatMap counted
   let checked := Language.all.map fun language => (language, (languages.filter (· == language)).length)
-  let skipped := (((codebase.found.flatMap skippedFile).filter (shown ·.path)).toArray.qsort fun a b => a.path < b.path).toList
-  { mode, outcome := outcome findings errors, checked, findings, errors, skipped }
+  let skipped := (((found.flatMap skippedFile).filter (shown submission.focus ·.path)).toArray.qsort fun a b => a.path < b.path).toList
+  { mode := submission.mode, outcome := outcome findings errors, checked, findings, errors, skipped }
 
-def report (rules : List Rule) : Submission → Report
-  | .full codebase => assess .full rules codebase (fun _ => true) fun _ => true
-  | .diff found added => assess .diff rules ⟨found, []⟩ (touches added) (touchesPath added)
-  | .scoped codebase added => assess .scoped rules codebase (touches added) (touchesPath added)
+def relatedJson : List Site → List (String × Json)
+  | [] => []
+  | sites => [("related", Json.arr (sites.map fun site => Json.mkObj [("path", toJson site.path), ("line", toJson site.line)]).toArray)]
 
 def findingJson (finding : Finding) : Json :=
-  Json.mkObj [
+  Json.mkObj ([
     ("rule", toJson finding.rule.word), ("severity", toJson finding.severity.word),
     ("path", toJson finding.path), ("line", toJson finding.line), ("column", toJson finding.column),
     ("span", Json.mkObj [("first", toJson finding.span.first), ("last", toJson finding.span.last)]),
-    ("snippet", toJson finding.snippet), ("why", toJson finding.why), ("fix", toJson finding.fix)]
+    ("snippet", toJson finding.snippet)] ++ relatedJson finding.related ++ [("why", toJson finding.why), ("fix", toJson finding.fix)])
 
 def toJson (report : Report) : Json :=
   Json.mkObj [
-    ("mode", Lean.toJson report.mode.word), ("outcome", Lean.toJson report.outcome.word),
+    ("mode", Lean.toJson report.mode), ("outcome", Lean.toJson report.outcome.word),
     ("checked", Json.mkObj (report.checked.map fun (language, count) => (language.word, Lean.toJson count))),
     ("findings", Json.arr (report.findings.map findingJson).toArray),
     ("errors", Json.arr (report.errors.map fun problem =>

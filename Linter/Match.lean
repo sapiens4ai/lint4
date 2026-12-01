@@ -10,6 +10,7 @@ structure Hit where
   start : Position
   span : Span
   snippet : String
+  related : List Site
 
 structure Placed where
   severity : Severity
@@ -158,7 +159,7 @@ def visible : Region → List Token → List Token
 def hit (matched : List Token) : Option Hit :=
   match matched.head?, matched.getLast? with
   | some first, some last =>
-    some ⟨first.start, ⟨first.start.line, last.stop.line⟩, " ".intercalate (matched.map (·.text))⟩
+    some ⟨first.start, ⟨first.start.line, last.stop.line⟩, " ".intercalate (matched.map (·.text)), []⟩
   | _, _ => none
 
 def tokenHits (region : Region) (pieces : List Piece) (tokens : List Token) : List Hit :=
@@ -181,7 +182,7 @@ def exceeded (tiers : List Tier) (size : Nat) : Option Tier :=
 def longLines (tiers : List Tier) (file : CheckedFile) : List Placed :=
   (sourceLines file).zipIdx.filterMap fun (text, index) =>
     (exceeded tiers text.length).map fun tier =>
-      ⟨tier.severity, file.source.path, ⟨⟨index + 1, 1⟩, ⟨index + 1, index + 1⟩, shortened text.trimAscii.toString⟩⟩
+      ⟨tier.severity, file.source.path, ⟨⟨index + 1, 1⟩, ⟨index + 1, index + 1⟩, shortened text.trimAscii.toString, []⟩⟩
 
 def byLine (tokens : List Token) : List (List Token) :=
   tokens.splitBy fun a b => a.start.line == b.start.line
@@ -192,7 +193,7 @@ def denseLines (shapes : List TokenShape) (atLeast : Nat) (file : CheckedFile) :
     match here.head? with
     | some first =>
       let line := first.start.line
-      if here.length ≥ atLeast then some ⟨first.start, ⟨line, line⟩, (lines.getD (line - 1) "").trimAscii.toString⟩ else none
+      if here.length ≥ atLeast then some ⟨first.start, ⟨line, line⟩, (lines.getD (line - 1) "").trimAscii.toString, []⟩ else none
     | none => none
 
 def largeDeclarations (limit : Nat) (file : CheckedFile) : List Hit :=
@@ -241,7 +242,7 @@ def duplicates (minTokens : Nat) (ignored : List String) (files : List CheckedFi
     | _, _, _ => none
 
 def orphanHit : Discovered → List (String × Hit)
-  | .orphan file => [(file.source.path, ⟨⟨1, 1⟩, ⟨1, 1⟩, file.source.path⟩)]
+  | .orphan file => [(file.source.path, ⟨⟨1, 1⟩, ⟨1, 1⟩, file.source.path, []⟩)]
   | .checked _ | .unreadable _ _ | .skipped _ => []
 
 def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List CheckedFile) : List (String × Hit) :=
@@ -261,39 +262,36 @@ def eachFile (languages : List Language) (files : List CheckedFile) (find : Chec
 
 def earlier (a b : String × Hit) : Bool := a.1 < b.1 || (a.1 == b.1 && precedes a.2.start b.2.start)
 
-def place (entry : String × Hit) : String := s!"{entry.1}:{entry.2.start.line}"
+def relatedLimit : Nat := 10
 
 def crowded (found : List (String × Hit)) : List (String × Hit) :=
   match (found.toArray.qsort earlier).toList with
   | [] | [_] => []
   | sorted => sorted.zipIdx.map fun ((path, site), index) =>
-    (path, { site with snippet := s!"{site.snippet} — also at {", ".intercalate ((sorted.eraseIdx index).map place)}" })
+    (path, { site with related := ((sorted.eraseIdx index).take relatedLimit).map fun (other, hit) => ⟨other, hit.start.line⟩ })
 
-def onceIn : Mode → List (String × Hit) → List (String × Hit)
-  | .diff, found => found
-  | .full, found | .scoped, found => crowded found
-
-def matcherHits (mode : Mode) (codebase : Codebase) : Matcher → List CheckedFile → List (String × Hit)
+def matcherHits (codebase : Codebase) : Matcher → List CheckedFile → List (String × Hit)
   | .tokens languages region pieces, files => eachFile languages files fun file => tokenHits region pieces file.tokens
   | .lineDensity languages shapes atLeast, files => eachFile languages files (denseLines shapes atLeast)
   | .declarationTokens languages limit, files => eachFile languages files (largeDeclarations limit)
   | .repeatedLiteral languages minModules minLength ignored, files => repeated minModules minLength ignored (within languages files)
   | .duplicateBody languages minTokens ignored, files => duplicates minTokens ignored (within languages files)
   | .ffiPairing foreign exempt, files => unpaired foreign exempt codebase files
-  | .once sites, files => onceIn mode (sites.flatMap (matcherHits mode codebase · files))
+  | .once sites, files => crowded (sites.flatMap (matcherHits codebase · files))
 
-def fileScoped : Matcher → Bool
-  | .tokens .. | .lineDensity .. | .declarationTokens .. => true
-  | .repeatedLiteral .. | .duplicateBody .. | .ffiPairing .. => false
-  | .once sites => (sites.map fileScoped).and
+def onFragment : Matcher → List Matcher
+  | matcher@(.tokens ..) | matcher@(.lineDensity ..) | matcher@(.declarationTokens ..) => [matcher]
+  | .repeatedLiteral .. | .duplicateBody .. | .ffiPairing .. => []
+  | .once sites => sites.flatMap onFragment
 
-def runsIn : Mode → Detector → Bool
-  | .full, _ | .scoped, _ => true
-  | .diff, .fixed _ matcher => fileScoped matcher
-  | .diff, .lineLength _ _ => true
+def runnable : Coverage → Matcher → List Matcher
+  | .project _, matcher => [matcher]
+  | .fragment _, matcher => onFragment matcher
 
-def detectorHits (mode : Mode) (codebase : Codebase) : Detector → List CheckedFile → List Placed
-  | .fixed severity matcher, files => (matcherHits mode codebase matcher files).map fun (path, found) => ⟨severity, path, found⟩
+def detectorHits (coverage : Coverage) : Detector → List CheckedFile → List Placed
+  | .fixed severity matcher, files =>
+    (runnable coverage matcher).flatMap fun runner =>
+      (matcherHits coverage.codebase runner files).map fun (path, found) => ⟨severity, path, found⟩
   | .lineLength languages tiers, files => (within languages files).flatMap (longLines tiers)
 
 end Linter.Match

@@ -1,7 +1,7 @@
 {"mode": "full", "outcome": "blocked", "checked": {"haskell": 2, "purescript": 1, "javascript": 0, "lean": 1},
  "findings": [
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Clock.hs", "line": 6, "column": 15, "span": {"first": 6, "last": 6}, "snippet": "threadDelay — also at src/Watch.hs:6"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Watch.hs", "line": 6, "column": 16, "span": {"first": 6, "last": 6}, "snippet": "registerDelay — also at src/Clock.hs:6"}
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Clock.hs", "line": 6, "column": 15, "span": {"first": 6, "last": 6}, "snippet": "threadDelay", "related": [{"path": "src/Watch.hs", "line": 6}]},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Watch.hs", "line": 6, "column": 16, "span": {"first": 6, "last": 6}, "snippet": "registerDelay", "related": [{"path": "src/Clock.hs", "line": 6}]}
  ],
  "errors": [],
  "skipped": []}

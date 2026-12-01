@@ -161,7 +161,7 @@ def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
   let (vendored, kept) := unvendored policy (·.path) sources
   let found := kept.filterMap fun source => (kindOf policy.foreign (fun _ => true) source.path).map (place policy · source)
-  .diff (vendored ++ found) (addedLines changes)
+  ⟨.fragment (vendored ++ found), .added (addedLines changes)⟩
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -219,8 +219,8 @@ def changesOf (source : DiffSource) : ExceptT IntakeError IO (List Changed) := E
   | .error problem => pure (.error (.unreadable (sourceName source) (toString problem)))
 
 def read (policy : Policy) : Input → IO (Except IntakeError Submission)
-  | .archive archive => (Submission.full <$> project policy archive).run
+  | .archive archive => ((fun codebase => ⟨.project codebase, .all⟩) <$> project policy archive).run
   | .diff source => (rebuild policy <$> changesOf source).run
-  | .scoped archive source => (Submission.scoped <$> project policy archive <*> (addedLines <$> changesOf source)).run
+  | .scoped archive source => ((fun codebase lines => ⟨.project codebase, .added lines⟩) <$> project policy archive <*> (addedLines <$> changesOf source)).run
 
 end Linter.Intake

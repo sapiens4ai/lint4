@@ -167,18 +167,30 @@ structure Codebase where
   found : List Discovered
   paired : List String
 
-inductive Submission where
-  | full (codebase : Codebase)
-  | diff (found : List Discovered) (added : List AddedLines)
-  | scoped (codebase : Codebase) (added : List AddedLines)
+inductive Coverage where
+  | project (codebase : Codebase)
+  | fragment (found : List Discovered)
 
-inductive Mode where
-  | full | diff | scoped
+def Coverage.codebase : Coverage → Codebase
+  | .project codebase => codebase
+  | .fragment found => ⟨found, []⟩
 
-def Mode.word : Mode → String
-  | .full => "full"
-  | .diff => "diff"
-  | .scoped => "scoped"
+inductive Focus where
+  | all
+  | added (lines : List AddedLines)
+
+structure Submission where
+  coverage : Coverage
+  focus : Focus
+
+def Submission.mode : Submission → String
+  | ⟨.project _, .all⟩ => "full"
+  | ⟨.project _, .added _⟩ => "scoped"
+  | ⟨.fragment _, _⟩ => "diff"
+
+structure Site where
+  path : String
+  line : Nat
 
 structure Span where
   first : Nat
@@ -192,6 +204,7 @@ structure Finding where
   column : Nat
   span : Span
   snippet : String
+  related : List Site
   why : String
   fix : String
 
@@ -210,7 +223,7 @@ def Outcome.exitCode : Outcome → UInt32
   | .incomplete => 2
 
 structure Report where
-  mode : Mode
+  mode : String
   outcome : Outcome
   checked : List (Language × Nat)
   findings : List Finding
