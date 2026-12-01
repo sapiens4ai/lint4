@@ -6,4 +6,5 @@
  ],
  "errors": [
   {"path": "src/Broken.js", "message": "2:1: unterminated template literal"}
- ]}
+ ],
+ "skipped": []}

@@ -242,7 +242,7 @@ def duplicates (minTokens : Nat) (ignored : List String) (files : List LexedFile
 
 def orphanHit : Discovered → List (String × Hit)
   | .orphan path => [(path, ⟨⟨1, 1⟩, ⟨1, 1⟩, path⟩)]
-  | .checked _ | .unreadable _ _ => []
+  | .checked _ | .unreadable _ _ | .skipped _ => []
 
 def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List LexedFile) : List (String × Hit) :=
   let hosts := files.filter (·.file.language == .purescript)

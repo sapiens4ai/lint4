@@ -37,6 +37,7 @@ jobs:
           [ "$status" = 200 ] || { echo "::error title=lint4::HTTP $status $(cat report.json)"; exit 1; }
           jq -r '.findings[] | "::\({"no-go":"error","warning":"warning"}[.severity] // "notice") file=\(.path),line=\(.line),col=\(.column),title=\(.rule)::\(.why). \(.fix)"' report.json
           jq -r '.errors[] | "::error file=\(.path),title=lint4::\(.message)"' report.json
+          jq -r '.skipped[]? | "::notice file=\(.path),title=lint4::skipped as \(.reason)"' report.json
           outcome=$(jq -r .outcome report.json)
           echo "lint4: $outcome"
           [ "$outcome" = passed ]

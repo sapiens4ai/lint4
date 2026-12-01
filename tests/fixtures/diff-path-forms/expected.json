@@ -6,4 +6,5 @@
   {"rule": "style/comment", "severity": "no-go", "path": "src/Say\"Hi\"\tX.hs", "line": 2, "column": 7, "span": {"first": 2, "last": 2}, "snippet": "-- escapes", "why": "Comments are banned: names and types carry the meaning", "fix": "Delete the comment and make the code say it"},
   {"rule": "style/comment", "severity": "no-go", "path": "src/Ünïcode.hs", "line": 2, "column": 7, "span": {"first": 2, "last": 2}, "snippet": "-- octal", "why": "Comments are banned: names and types carry the meaning", "fix": "Delete the comment and make the code say it"}
  ],
- "errors": []}
+ "errors": [],
+ "skipped": []}

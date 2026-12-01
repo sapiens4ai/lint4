@@ -24,8 +24,10 @@ git archive --format=zip HEAD > src.zip && curl -sS --compressed --data-binary @
 The answer is one JSON report: findings rated `no-go`, `warning` or
 `could-be-better`, and an `outcome` of `blocked` (any no-go), `incomplete` (a
 file could not be checked) or `passed`. Diff mode reports only findings that
-touch added lines, so legacy code stays quiet. Bad input gets HTTP 400 with the
-reason.
+touch added lines, so legacy code stays quiet. `skipped` lists every file or
+directory left unchecked with its `reason`: `generated`, `vendored` or
+`minified`; skipping alone does not change the outcome. Bad input gets HTTP 400
+with the reason.
 
 To see findings in the terminal on every `git push` and stop a push that would
 be blocked, install the hook in a repository (needs `curl` and `jq`):

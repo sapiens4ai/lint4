@@ -13,4 +13,9 @@
  "errors": [
   {"path": "src/Latin.hs", "message": "file is not valid UTF-8 text"},
   {"path": "src/Timer.js", "message": "1:26: unterminated string"}
+ ],
+ "skipped": [
+  {"path": "node_modules", "reason": "vendored"},
+  {"path": "src/Bundle.js", "reason": "minified"},
+  {"path": "src/Wire.hs", "reason": "generated"}
  ]}

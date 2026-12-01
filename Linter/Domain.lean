@@ -142,10 +142,23 @@ structure FileError where
   path : String
   message : String
 
+inductive Skip where
+  | generated | vendored | minified
+
+def Skip.word : Skip → String
+  | .generated => "generated"
+  | .vendored => "vendored"
+  | .minified => "minified"
+
+structure Skipped where
+  path : String
+  reason : Skip
+
 inductive Discovered where
   | checked (file : CheckedFile)
   | unreadable (language : Language) (problem : FileError)
   | orphan (path : String)
+  | skipped (file : Skipped)
 
 structure Codebase where
   found : List Discovered
@@ -153,7 +166,7 @@ structure Codebase where
 
 inductive Submission where
   | full (codebase : Codebase)
-  | diff (files : List CheckedFile) (added : List AddedLines)
+  | diff (found : List Discovered) (added : List AddedLines)
 
 inductive Mode where
   | full | diff
@@ -197,5 +210,6 @@ structure Report where
   checked : List (Language × Nat)
   findings : List Finding
   errors : List FileError
+  skipped : List Skipped
 
 end Linter

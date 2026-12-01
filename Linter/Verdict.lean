@@ -35,16 +35,20 @@ def touches (added : List AddedLines) (finding : Finding) : Bool :=
 
 def checkedFile : Discovered → List CheckedFile
   | .checked file => [file]
-  | .unreadable _ _ | .orphan _ => []
+  | .unreadable _ _ | .orphan _ | .skipped _ => []
 
 def unreadable : Discovered → List FileError
   | .unreadable _ problem => [problem]
-  | .checked _ | .orphan _ => []
+  | .checked _ | .orphan _ | .skipped _ => []
 
 def counted : Discovered → List Language
   | .checked file => [file.language]
   | .unreadable language _ => [language]
-  | .orphan _ => []
+  | .orphan _ | .skipped _ => []
+
+def skippedFile : Discovered → List Skipped
+  | .skipped file => [file]
+  | .checked _ | .unreadable _ _ | .orphan _ => []
 
 def assess (mode : Mode) (rules : List Rule) (codebase : Codebase) (keep : Finding → Bool) : Report :=
   let results := (codebase.found.flatMap checkedFile).map lexed
@@ -54,11 +58,12 @@ def assess (mode : Mode) (rules : List Rule) (codebase : Codebase) (keep : Findi
   let errors := (failed.toArray.qsort fun a b => a.path < b.path).toList
   let languages := codebase.found.flatMap counted
   let checked := Language.all.map fun language => (language, (languages.filter (· == language)).length)
-  { mode, outcome := outcome findings errors, checked, findings, errors }
+  let skipped := ((codebase.found.flatMap skippedFile).toArray.qsort fun a b => a.path < b.path).toList
+  { mode, outcome := outcome findings errors, checked, findings, errors, skipped }
 
 def report (rules : List Rule) : Submission → Report
   | .full codebase => assess .full rules codebase fun _ => true
-  | .diff files added => assess .diff rules ⟨files.map .checked, []⟩ (touches added)
+  | .diff found added => assess .diff rules ⟨found, []⟩ (touches added)
 
 def findingJson (finding : Finding) : Json :=
   Json.mkObj [
@@ -73,6 +78,8 @@ def toJson (report : Report) : Json :=
     ("checked", Json.mkObj (report.checked.map fun (language, count) => (language.word, Lean.toJson count))),
     ("findings", Json.arr (report.findings.map findingJson).toArray),
     ("errors", Json.arr (report.errors.map fun problem =>
-      Json.mkObj [("path", Lean.toJson problem.path), ("message", Lean.toJson problem.message)]).toArray)]
+      Json.mkObj [("path", Lean.toJson problem.path), ("message", Lean.toJson problem.message)]).toArray),
+    ("skipped", Json.arr (report.skipped.map fun file =>
+      Json.mkObj [("path", Lean.toJson file.path), ("reason", Lean.toJson file.reason.word)]).toArray)]
 
 end Linter.Verdict

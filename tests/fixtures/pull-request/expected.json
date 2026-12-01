@@ -6,4 +6,7 @@
   {"rule": "style/large-declaration", "severity": "could-be-better", "path": "src/Report.hs", "line": 3, "column": 1, "span": {"first": 3, "last": 11}, "snippet": "401 tokens: total = 1 + 1 +", "why": "A very large declaration does too many things to understand or test in one piece", "fix": "Split the declaration into smaller named parts"},
   {"rule": "style/comment", "severity": "no-go", "path": "src/Win.hs", "line": 2, "column": 7, "span": {"first": 2, "last": 2}, "snippet": "-- crlf", "why": "Comments are banned: names and types carry the meaning", "fix": "Delete the comment and make the code say it"}
  ],
- "errors": []}
+ "errors": [],
+ "skipped": [
+  {"path": "node_modules/pkg/index.js", "reason": "vendored"}
+ ]}

@@ -16,6 +16,7 @@ while read -r _ local _ remote; do
   fi
   jq -r '.findings[] | "\(.severity)\t\(.path):\(.line):\(.column)\t\(.rule)\n\t\(.snippet)\n\t\(.why). \(.fix)"' <<< "$report"
   jq -r '.errors[] | "error\t\(.path)\t\(.message)"' <<< "$report"
+  jq -r '.skipped[]? | "skipped\t\(.path)\t\(.reason)"' <<< "$report"
   echo "lint4: $outcome"
   [ "$outcome" = passed ] || status=1
 done

@@ -15,6 +15,10 @@ inductive Marker where
   | header (lines : Nat) (phrases : List (List String))
   | minified (languages : List Language) (maxLines : Nat) (longest : Nat)
 
+def Marker.reason : Marker → Skip
+  | .header _ _ => .generated
+  | .minified _ _ _ => .minified
+
 structure Policy where
   vendored : List String
   foreign : Foreign
@@ -80,11 +84,11 @@ def kindLanguage : Kind → Language
   | .source language => language
   | .orphan => .javascript
 
-def place (policy : Policy) (kind : Kind) (source : SourceFile) : Option Discovered :=
-  if policy.generated.any (marks (kindLanguage kind) source.code) then none
-  else match kind with
-    | .source language => some (.checked ⟨language, source⟩)
-    | .orphan => some (.orphan source.path)
+def place (policy : Policy) (kind : Kind) (source : SourceFile) : Discovered :=
+  match policy.generated.find? (marks (kindLanguage kind) source.code), kind with
+  | some marker, _ => .skipped ⟨source.path, marker.reason⟩
+  | none, .source language => .checked ⟨language, source⟩
+  | none, .orphan => .orphan source.path
 
 def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
   paths.filter fun path =>
@@ -92,7 +96,7 @@ def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
 
 def discover (policy : Policy) (files : List SourceFile) : Codebase :=
   let paths := files.map (·.path)
-  ⟨files.filterMap fun file => (kindOf policy.foreign paths.contains file.path).bind (place policy · file), pairedHosts policy.foreign paths⟩
+  ⟨files.filterMap fun file => (kindOf policy.foreign paths.contains file.path).map (place policy · file), pairedHosts policy.foreign paths⟩
 
 def decoded (bytes : ByteArray) : Except String String :=
   match String.fromUTF8? bytes with
@@ -110,9 +114,12 @@ def found (policy : Policy) (root : FilePath) (names : List String) (path : File
   | none => pure []
   | some kind =>
     match ← readSource root path, kind with
-    | .ok code, _ => pure (place policy kind ⟨name, code⟩).toList
+    | .ok code, _ => pure [place policy kind ⟨name, code⟩]
     | .error message, .source language => pure [.unreadable language ⟨name, message⟩]
     | .error _, .orphan => pure [.orphan name]
+
+def vendoredPath (policy : Policy) (path : String) : Bool :=
+  (System.FilePath.mk path).components.any policy.vendored.contains
 
 def collect (policy : Policy) (root : FilePath) : IO Codebase := do
   let paths ← root.walkDir fun dir => do
@@ -122,8 +129,9 @@ def collect (policy : Policy) (root : FilePath) : IO Codebase := do
   for path in paths do
     if (← path.symlinkMetadata).type != .symlink then plain := path :: plain
   let names := plain.reverse.map (relative root ·)
+  let vendored := (names.filter (vendoredPath policy)).map fun name => Discovered.skipped ⟨name, .vendored⟩
   let discovered ← plain.reverse.flatMapM (found policy root names)
-  pure ⟨discovered, pairedHosts policy.foreign names⟩
+  pure ⟨vendored ++ discovered, pairedHosts policy.foreign names⟩
 
 def changesIn (text : String) : Except IntakeError (List Changed) := do
   if text.trimAscii.isEmpty then throw .empty
@@ -132,19 +140,15 @@ def changesIn (text : String) : Except IntakeError (List Changed) := do
   else if (text.splitOn "\x1b[").length > 1 then throw .coloured
   else throw .unchanged
 
-def vendoredPath (policy : Policy) (path : String) : Bool :=
-  (System.FilePath.mk path).components.any policy.vendored.contains
-
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let sources := changes.filterMap fun changed =>
     changed.path.bind fun path =>
-      if changed.hunks == 0 || vendoredPath policy path then none
+      if changed.hunks == 0 then none
       else some (SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n"))), changed.added.toList)
-  let files := sources.flatMap fun (source, _) =>
-    match (kindOf policy.foreign (fun _ => true) source.path).bind (place policy · source) with
-    | some (.checked file) => [file]
-    | some (.unreadable _ _) | some (.orphan _) | none => []
-  .diff files (sources.map fun (source, lines) => AddedLines.mk source.path lines)
+  let found := sources.filterMap fun (source, _) =>
+    (kindOf policy.foreign (fun _ => true) source.path).map fun kind =>
+      if vendoredPath policy source.path then .skipped ⟨source.path, .vendored⟩ else place policy kind source
+  .diff found (sources.map fun (source, lines) => AddedLines.mk source.path lines)
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -163,7 +167,7 @@ def admitted (limits : Limits) (found : List Entry) : Except IntakeError Unit :=
 
 def isChecked : Discovered → Bool
   | .checked _ | .unreadable _ _ => true
-  | .orphan _ => false
+  | .orphan _ | .skipped _ => false
 
 def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (List Entry)
   | 0, _, found => pure found
