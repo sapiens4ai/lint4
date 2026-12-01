@@ -160,11 +160,10 @@ structure Skipped where
 inductive Discovered where
   | checked (file : CheckedFile)
   | unreadable (language : Language) (problem : FileError)
-  | orphan (file : CheckedFile)
   | skipped (file : Skipped)
 
 def Discovered.path : Discovered → String
-  | .checked file | .orphan file => file.source.path
+  | .checked file => file.source.path
   | .unreadable _ problem => problem.path
   | .skipped file => file.path
 
@@ -174,27 +173,36 @@ def withoutReturn (text : String) : String :=
 structure Codebase where
   found : List Discovered
   paired : List String
-
-inductive Coverage where
-  | project (codebase : Codebase)
-  | fragment (found : List Discovered)
-
-def Coverage.codebase : Coverage → Codebase
-  | .project codebase => codebase
-  | .fragment found => ⟨found, []⟩
+  orphans : List String
 
 inductive Focus where
   | all
   | added (lines : List AddedLines)
 
-structure Submission where
-  coverage : Coverage
-  focus : Focus
+inductive Submission where
+  | project (codebase : Codebase) (focus : Focus)
+  | fragment (found : List Discovered) (added : List AddedLines)
 
-def Submission.mode : Submission → String
-  | ⟨.project _, .all⟩ => "full"
-  | ⟨.project _, .added _⟩ => "scoped"
-  | ⟨.fragment _, _⟩ => "diff"
+def Submission.codebase : Submission → Codebase
+  | .project codebase _ => codebase
+  | .fragment found _ => ⟨found, [], []⟩
+
+def Submission.focus : Submission → Focus
+  | .project _ focus => focus
+  | .fragment _ added => .added added
+
+inductive Mode where
+  | full | diff | scoped
+
+def Mode.word : Mode → String
+  | .full => "full"
+  | .diff => "diff"
+  | .scoped => "scoped"
+
+def Submission.mode : Submission → Mode
+  | .project _ .all => .full
+  | .project _ (.added _) => .scoped
+  | .fragment _ _ => .diff
 
 structure Site where
   path : String
@@ -231,7 +239,7 @@ def Outcome.exitCode : Outcome → UInt32
   | .incomplete => 2
 
 structure Report where
-  mode : String
+  mode : Mode
   outcome : Outcome
   checked : List (Language × Nat)
   findings : List Finding

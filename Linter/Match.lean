@@ -230,10 +230,6 @@ def duplicates (minTokens : Nat) (ignored : List String) (files : List CheckedFi
     | some other, some found, some name => some (path, { found with snippet := s!"{name.text} repeats a declaration in {other}" })
     | _, _, _ => none
 
-def orphanHit : Discovered → List (String × Hit)
-  | .orphan file => [(file.source.path, ⟨⟨1, 1⟩, ⟨1, 1⟩, file.source.path, []⟩)]
-  | .checked _ | .unreadable _ _ | .skipped _ => []
-
 def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List CheckedFile) : List (String × Hit) :=
   let hosts := files.filter (·.language == .purescript)
   let missing := hosts.flatMap fun file =>
@@ -241,7 +237,7 @@ def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) 
     match (imports.filterMap hit).head? with
     | some found => if codebase.paired.contains (pathOf file) then [] else [(pathOf file, found)]
     | none => []
-  missing ++ codebase.found.flatMap orphanHit
+  missing ++ (files.filter (codebase.orphans.contains ·.source.path)).map fun file => (pathOf file, ⟨⟨1, 1⟩, ⟨1, 1⟩, pathOf file, []⟩)
 
 def within (languages : List Language) (files : List CheckedFile) : List CheckedFile :=
   files.filter fun file => languages.contains file.language
@@ -249,14 +245,14 @@ def within (languages : List Language) (files : List CheckedFile) : List Checked
 def eachFile (languages : List Language) (files : List CheckedFile) (find : CheckedFile → List Hit) : List (String × Hit) :=
   (within languages files).flatMap fun file => (find file).map (pathOf file, ·)
 
-def earlier (a b : String × Hit) : Bool := a.1 < b.1 || (a.1 == b.1 && precedes a.2.start b.2.start)
+def earlier (a b : String × Position) : Bool := a.1 < b.1 || (a.1 == b.1 && precedes a.2 b.2)
 
 def relatedLimit : Nat := 10
 
 def samePlace (a b : String × Hit) : Bool := a.1 == b.1 && a.2.start == b.2.start
 
 def crowded (found : List (String × Hit)) : List (String × Hit) :=
-  match (((found.toArray.qsort earlier).toList.splitBy samePlace).filterMap List.head?) with
+  match (((found.toArray.qsort fun a b => earlier (a.1, a.2.start) (b.1, b.2.start)).toList.splitBy samePlace).filterMap List.head?) with
   | [] | [_] => []
   | sorted => sorted.zipIdx.map fun ((path, site), index) =>
     (path, { site with related := ((sorted.eraseIdx index).take relatedLimit).map fun (other, hit) => ⟨other, hit.start.line⟩ })
@@ -275,14 +271,12 @@ def onFragment : Matcher → List Matcher
   | .repeatedLiteral .. | .duplicateBody .. | .ffiPairing .. => []
   | .once sites => sites.flatMap onFragment
 
-def runnable : Coverage → Matcher → List Matcher
-  | .project _, matcher => [matcher]
-  | .fragment _, matcher => onFragment matcher
-
-def detectorHits (coverage : Coverage) : Detector → List CheckedFile → List Placed
+def detectorHits (submission : Submission) : Detector → List CheckedFile → List Placed
   | .fixed severity matcher, files =>
-    (runnable coverage matcher).flatMap fun runner =>
-      (matcherHits coverage.codebase runner files).map fun (path, found) => ⟨severity, path, found⟩
+    let runners := match submission with
+      | .project .. => [matcher]
+      | .fragment .. => onFragment matcher
+    runners.flatMap fun runner => (matcherHits submission.codebase runner files).map fun (path, found) => ⟨severity, path, found⟩
   | .lineLength languages tiers, files => (within languages files).flatMap (longLines tiers)
 
 end Linter.Match

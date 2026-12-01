@@ -6,7 +6,7 @@ open Linter
 def usage : String := "usage: linter check --archive FILE.zip | linter check --diff FILE|- | linter check --archive FILE.zip --diff FILE|- | linter selftest"
 
 def flagged (rule : Rule) (files : List SourceFile) : Nat :=
-  ((Verdict.report [rule] ⟨.project (Intake.discover Catalogue.discovery files), .all⟩).findings.filter (·.rule == rule.id)).length
+  ((Verdict.report [rule] (.project (Intake.discover Catalogue.discovery files) .all)).findings.filter (·.rule == rule.id)).length
 
 def sentence (text : String) : Bool := text.toList.head?.any Char.isUpper && !text.endsWith "."
 

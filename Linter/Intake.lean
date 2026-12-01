@@ -61,57 +61,49 @@ def IntakeError.message : IntakeError → String
   | .missing path => s!"the diff changes {path} but the archive does not contain it: send the archive and the diff of one commit"
   | .differs path => s!"{path} in the archive differs from the diff: send the archive and the diff of one commit"
 
-inductive Kind where
-  | source (language : Language)
-  | orphan
-
 def relative (root path : FilePath) : String :=
   (path.toString.drop (root.toString.length + 1)).toString
 
 def sibling (path extension : String) : String := ((System.FilePath.mk path).withExtension extension).toString
 
-def kindOf (foreign : Foreign) (hosted : String → Bool) (path : String) : Option Kind :=
-  match (System.FilePath.mk path).extension with
-  | some extension =>
-    if extension == foreign.script then
-      if hosted (sibling path foreign.host) then some (.source foreign.language) else some .orphan
-    else (Language.ofExtension extension).map .source
-  | none => none
+def languageOf (foreign : Foreign) (path : String) : Option Language :=
+  (System.FilePath.mk path).extension.bind fun extension =>
+    if extension == foreign.script then some foreign.language else Language.ofExtension extension
 
-def kindLanguage : Kind → Language
-  | .source language => language
-  | .orphan => .javascript
+def withExtension (extension : String) (path : String) : Bool := (System.FilePath.mk path).extension == some extension
 
-def marks (kind : Kind) (code : String) (lexed : Except LexError (Array Token)) : Marker → Bool
+def orphans (foreign : Foreign) (paths : List String) : List String :=
+  paths.filter fun path => withExtension foreign.script path && !paths.contains (sibling path foreign.host)
+
+def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
+  paths.filter fun path => withExtension foreign.host path && paths.contains (sibling path foreign.script)
+
+def marks (strays : List String) (source : SourceFile) (lexed : Except LexError (Array Token)) : Marker → Bool
   | .header phrases =>
     lexed.toOption.any fun tokens =>
       let head := String.join ((tokens.toList.takeWhile (·.kind matches .comment | .pragma)).filter (·.kind == .comment) |>.map (·.text))
       phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
   | .minified maxLines longest =>
-    let lines := (code.trimAsciiEnd.toString.splitOn "\n")
-    kind matches .orphan && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
+    let lines := (source.code.trimAsciiEnd.toString.splitOn "\n")
+    strays.contains source.path && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
 
 def lexError (path : String) (problem : LexError) : FileError :=
   ⟨path, s!"{problem.position.line}:{problem.position.column}: {problem.message}"⟩
 
-def checkedAs : Kind → CheckedFile → Discovered
-  | .source _, file => .checked file
-  | .orphan, file => .orphan file
-
-def place (policy : Policy) (kind : Kind) (source : SourceFile) : Discovered :=
-  let lexed := lexFile (kindLanguage kind) source.code
-  match policy.generated.find? (marks kind source.code lexed), lexed with
+def place (policy : Policy) (strays : List String) (language : Language) (source : SourceFile) : Discovered :=
+  let lexed := lexFile language source.code
+  match policy.generated.find? (marks strays source lexed), lexed with
   | some marker, _ => .skipped ⟨source.path, marker.reason⟩
-  | none, .ok tokens => checkedAs kind ⟨kindLanguage kind, source, tokens.toList⟩
-  | none, .error problem => .unreadable (kindLanguage kind) (lexError source.path problem)
+  | none, .ok tokens => .checked ⟨language, source, tokens.toList⟩
+  | none, .error problem => .unreadable language (lexError source.path problem)
 
-def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
-  paths.filter fun path =>
-    (System.FilePath.mk path).extension == some foreign.host && paths.contains (sibling path foreign.script)
+def codebase (policy : Policy) (paths : List String) (found : List Discovered) : Codebase :=
+  ⟨found, pairedHosts policy.foreign paths, orphans policy.foreign paths⟩
 
 def discover (policy : Policy) (files : List SourceFile) : Codebase :=
   let paths := files.map (·.path)
-  ⟨files.filterMap fun file => (kindOf policy.foreign paths.contains file.path).map (place policy · file), pairedHosts policy.foreign paths⟩
+  codebase policy paths (files.filterMap fun file =>
+    (languageOf policy.foreign file.path).map (place policy (orphans policy.foreign paths) · file))
 
 def decoded (bytes : ByteArray) : Except String String :=
   match String.fromUTF8? bytes with
@@ -123,20 +115,19 @@ def readSource (root path : FilePath) : IO (Except String String) := do
   | .ok bytes => pure (decoded bytes)
   | .error problem => pure (.error ((toString problem).replace (root.toString ++ "/") ""))
 
-def found (policy : Policy) (root : FilePath) (names : List String) (name : String) : IO (List Discovered) := do
-  match kindOf policy.foreign names.contains name with
+def found (policy : Policy) (root : FilePath) (strays : List String) (name : String) : IO (List Discovered) := do
+  match languageOf policy.foreign name with
   | none => pure []
-  | some kind =>
+  | some language =>
     match ← readSource root (root / name) with
-    | .ok code => pure [place policy kind ⟨name, code⟩]
-    | .error message => pure [.unreadable (kindLanguage kind) ⟨name, message⟩]
+    | .ok code => pure [place policy strays language ⟨name, code⟩]
+    | .error message => pure [.unreadable language ⟨name, message⟩]
 
 def vendoredRoot (policy : Policy) (path : String) : Option String :=
   (System.FilePath.mk path).components.head?.filter policy.vendored.contains
 
-def unvendored (policy : Policy) (path : α → String) (items : List α) : List Discovered × List α :=
-  (((items.filterMap (vendoredRoot policy ∘ path)).eraseDups.map fun root => .skipped ⟨root, .vendored⟩),
-    items.filter fun item => (vendoredRoot policy (path item)).isNone)
+def vendoredRoots (policy : Policy) (paths : List String) : List Discovered :=
+  (paths.filterMap (vendoredRoot policy)).eraseDups.map fun root => .skipped ⟨root, .vendored⟩
 
 def collect (policy : Policy) (root : FilePath) : IO Codebase := do
   let paths ← root.walkDir fun dir => do pure ((← dir.symlinkMetadata).type != .symlink)
@@ -144,9 +135,9 @@ def collect (policy : Policy) (root : FilePath) : IO Codebase := do
   for path in paths do
     if (← path.symlinkMetadata).type != .symlink then plain := path :: plain
   let names := plain.reverse.map (relative root ·)
-  let (vendored, kept) := unvendored policy id names
-  let discovered ← kept.flatMapM (found policy root names)
-  pure ⟨vendored ++ discovered, pairedHosts policy.foreign names⟩
+  let kept := names.filter fun name => (vendoredRoot policy name).isNone
+  let discovered ← kept.flatMapM (found policy root (orphans policy.foreign names))
+  pure (codebase policy names (vendoredRoots policy names ++ discovered))
 
 def changesIn (text : String) : Except IntakeError (List Changed) := do
   if text.trimAscii.isEmpty then throw .empty
@@ -167,18 +158,18 @@ def postImage (changed : Changed) : Option String :=
   | .text => some (String.join (changed.lines.toList.map (· ++ "\n")))
   | .binary => none
 
-def fromDiff (policy : Policy) (kind : Kind) (path : String) (changed : Changed) : Discovered :=
+def fromDiff (policy : Policy) (language : Language) (path : String) (changed : Changed) : Discovered :=
   match postImage changed with
-  | some code => place policy kind ⟨path, code⟩
-  | none => .unreadable (kindLanguage kind) ⟨path, "the diff shows the file as binary: send it with git diff --text"⟩
+  | some code => place policy [] language ⟨path, code⟩
+  | none => .unreadable language ⟨path, "the diff shows the file as binary: send it with git diff --text"⟩
 
-def changedSources (policy : Policy) (changes : List Changed) : List Discovered × List (Kind × String × Changed) :=
-  let (vendored, kept) := unvendored policy (·.1) (edited changes)
-  (vendored, kept.filterMap fun (path, changed) => (kindOf policy.foreign (fun _ => true) path).map (·, path, changed))
+def changedSources (policy : Policy) (changes : List Changed) : List (Language × String × Changed) :=
+  (edited changes).filterMap fun (path, changed) =>
+    if (vendoredRoot policy path).isSome then none else (languageOf policy.foreign path).map (·, path, changed)
 
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
-  let (vendored, sources) := changedSources policy changes
-  ⟨.fragment (vendored ++ sources.map fun (kind, path, changed) => fromDiff policy kind path changed), .added (addedLines changes)⟩
+  let found := (changedSources policy changes).map fun (language, path, changed) => fromDiff policy language path changed
+  .fragment (vendoredRoots policy ((edited changes).map (·.1)) ++ found) (addedLines changes)
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -196,7 +187,7 @@ def admitted (limits : Limits) (found : List Entry) : Except IntakeError Unit :=
   | _ :: _, none, none => .ok ()
 
 def isChecked : Discovered → Bool
-  | .checked _ | .orphan _ | .unreadable _ _ => true
+  | .checked _ | .unreadable _ _ => true
   | .skipped _ => false
 
 def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (List Entry)
@@ -235,28 +226,30 @@ def unpacked (policy : Policy) (archive : FilePath) (expected : List SourceFile)
   | .error problem => pure (.error problem)
   | .ok () => IO.FS.withTempDir (extracted policy archive expected)
 
-def project (policy : Policy) (archive : FilePath) (expected : List SourceFile) : ExceptT IntakeError IO Codebase := ExceptT.mk do
-  match ← (unpacked policy archive expected).toBaseIO with
+def caught (wrap : String → IntakeError) (action : IO (Except IntakeError α)) : ExceptT IntakeError IO α := ExceptT.mk do
+  match ← action.toBaseIO with
   | .ok result => pure result
-  | .error problem => pure (.error (.unpack archive (toString problem)))
+  | .error problem => pure (.error (wrap (toString problem)))
 
-def changesOf (source : DiffSource) : ExceptT IntakeError IO (List Changed) := ExceptT.mk do
-  match ← (diffText source).toBaseIO with
-  | .ok text => pure (changesIn text)
-  | .error problem => pure (.error (.unreadable (sourceName source) (toString problem)))
+def project (policy : Policy) (archive : FilePath) (expected : List SourceFile) : ExceptT IntakeError IO Codebase :=
+  caught (.unpack archive) (unpacked policy archive expected)
+
+def changesOf (source : DiffSource) : ExceptT IntakeError IO (List Changed) :=
+  caught (.unreadable (sourceName source)) (changesIn <$> diffText source)
 
 def read (policy : Policy) : Input → IO (Except IntakeError Submission)
   | .archive archive => ExceptT.run do
     let codebase ← project policy archive []
     if !codebase.found.any isChecked then throw .nothing
-    pure ⟨.project codebase, .all⟩
+    pure (.project codebase .all)
   | .diff source => (rebuild policy <$> changesOf source).run
   | .scoped archive source => ExceptT.run do
     let changes ← changesOf source
-    let sources := (changedSources policy changes).2
+    let sources := changedSources policy changes
     let codebase ← project policy archive (sources.filterMap fun (_, path, changed) => (postImage changed).map (SourceFile.mk path))
-    let blind := sources.filterMap fun (kind, path, changed) => if (postImage changed).isNone then some (fromDiff policy kind path changed) else none
+    let blind := sources.filterMap fun (language, path, changed) =>
+      if (postImage changed).isNone then some (fromDiff policy language path changed) else none
     let found := codebase.found.filter fun file => !blind.any (·.path == file.path)
-    pure ⟨.project { codebase with found := found ++ blind }, .added (addedLines changes)⟩
+    pure (.project { codebase with found := found ++ blind } (.added (addedLines changes)))
 
 end Linter.Intake

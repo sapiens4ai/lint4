@@ -5,18 +5,16 @@ namespace Linter.Verdict
 
 open Lean Linter
 
-def findingsIn (coverage : Coverage) (files : List CheckedFile) (rule : Rule) : List Finding :=
+def findingsIn (submission : Submission) (files : List CheckedFile) (rule : Rule) : List Finding :=
   rule.checks.flatMap fun check =>
-    (Match.detectorHits coverage check.detector files).map fun placed =>
+    (Match.detectorHits submission check.detector files).map fun placed =>
       { rule := rule.id, severity := placed.severity, path := placed.path, line := placed.hit.start.line,
         column := placed.hit.start.column, span := placed.hit.span, snippet := placed.hit.snippet.replace "\r" "",
         related := placed.hit.related, why := rule.why, fix := rule.fix }
 
 def before (a b : Finding) : Bool :=
-  if a.path != b.path then a.path < b.path
-  else if a.line != b.line then a.line < b.line
-  else if a.column != b.column then a.column < b.column
-  else a.rule.word < b.rule.word
+  let (here, there) := ((a.path, ⟨a.line, a.column⟩), (b.path, ⟨b.line, b.column⟩))
+  Match.earlier here there || (here == there && a.rule.word < b.rule.word)
 
 def outcome (findings : List Finding) (errors : List FileError) (unchecked : List Skipped) : Outcome :=
   if findings.any (·.severity == .noGo) then .blocked
@@ -30,44 +28,39 @@ def touches (added : List AddedLines) (finding : Finding) : Bool :=
 def touchesPath (added : List AddedLines) (path : String) : Bool :=
   added.any fun entry => entry.path == path || entry.path.startsWith (path ++ "/")
 
-def kept : Focus → Finding → Bool
-  | .all, _ => true
-  | .added lines, finding => touches lines finding
-
-def shown : Focus → String → Bool
-  | .all, _ => true
-  | .added lines, path => touchesPath lines path
-
 def checkedFile : Discovered → List CheckedFile
-  | .checked file | .orphan file => [file]
+  | .checked file => [file]
   | .unreadable _ _ | .skipped _ => []
 
 def unreadable : Discovered → List FileError
   | .unreadable _ problem => [problem]
-  | .checked _ | .orphan _ | .skipped _ => []
+  | .checked _ | .skipped _ => []
 
 def counted : Discovered → List Language
-  | .checked file | .orphan file => [file.language]
+  | .checked file => [file.language]
   | .unreadable language _ => [language]
   | .skipped _ => []
 
 def skippedFile : Discovered → List Skipped
   | .skipped file => [file]
-  | .checked _ | .unreadable _ _ | .orphan _ => []
+  | .checked _ | .unreadable _ _ => []
 
-def unchecked : Focus → List Skipped → List Skipped
-  | .all, _ => []
-  | .added _, skipped => skipped
+def byPath (path : α → String) (items : List α) : List α :=
+  (items.toArray.qsort fun a b => path a < path b).toList
 
 def report (rules : List Rule) (submission : Submission) : Report :=
-  let found := submission.coverage.codebase.found
-  let files := found.flatMap checkedFile
-  let findings := ((rules.flatMap (findingsIn submission.coverage files)).filter (kept submission.focus)).toArray.qsort before |>.toList
-  let errors := (((found.flatMap unreadable).filter (shown submission.focus ·.path)).toArray.qsort fun a b => a.path < b.path).toList
+  let found := submission.codebase.found
+  let all := (rules.flatMap (findingsIn submission (found.flatMap checkedFile))).toArray.qsort before |>.toList
+  let problems := byPath (·.path) (found.flatMap unreadable)
+  let unchecked := byPath (·.path) (found.flatMap skippedFile)
+  let (findings, errors, skipped, changedSkips) := match submission.focus with
+    | .all => (all, problems, unchecked, [])
+    | .added lines =>
+      let changed := unchecked.filter (touchesPath lines ·.path)
+      (all.filter (touches lines), problems.filter (touchesPath lines ·.path), changed, changed)
   let languages := found.flatMap counted
   let checked := Language.all.map fun language => (language, (languages.filter (· == language)).length)
-  let skipped := (((found.flatMap skippedFile).filter (shown submission.focus ·.path)).toArray.qsort fun a b => a.path < b.path).toList
-  { mode := submission.mode, outcome := outcome findings errors (unchecked submission.focus skipped), checked, findings, errors, skipped }
+  { mode := submission.mode, outcome := outcome findings errors changedSkips, checked, findings, errors, skipped }
 
 def relatedJson : List Site → List (String × Json)
   | [] => []
@@ -82,7 +75,7 @@ def findingJson (finding : Finding) : Json :=
 
 def toJson (report : Report) : Json :=
   Json.mkObj [
-    ("mode", Lean.toJson report.mode), ("outcome", Lean.toJson report.outcome.word),
+    ("mode", Lean.toJson report.mode.word), ("outcome", Lean.toJson report.outcome.word),
     ("checked", Json.mkObj (report.checked.map fun (language, count) => (language.word, Lean.toJson count))),
     ("findings", Json.arr (report.findings.map findingJson).toArray),
     ("errors", Json.arr (report.errors.map fun problem =>
