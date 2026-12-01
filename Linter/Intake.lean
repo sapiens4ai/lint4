@@ -54,7 +54,7 @@ def IntakeError.message : IntakeError → String
   | .malformed detail => detail
   | .empty => "the diff is empty: nothing to check"
   | .coloured => "the diff contains terminal colour codes: produce it with git diff --no-color --unified=100000"
-  | .unchanged => "no changed file found: send a unified diff with hunks, produced by git diff --no-color --unified=100000"
+  | .unchanged => "no changed file found: send a unified diff produced by git diff --no-color --text --unified=100000"
   | .oversized excess => excess.message
   | .escaping entry => s!"archive entry {entry} points outside the archive"
   | .nothing => "nothing to check: the archive has no .hs, .purs, .lean or .js files"
@@ -151,24 +151,34 @@ def collect (policy : Policy) (root : FilePath) : IO Codebase := do
 def changesIn (text : String) : Except IntakeError (List Changed) := do
   if text.trimAscii.isEmpty then throw .empty
   let changes ← (parse text).mapError .malformed
-  if changes.any (·.hunks > 0) then pure changes
+  if !changes.isEmpty then pure changes
   else if (text.splitOn "\x1b[").length > 1 then throw .coloured
   else throw .unchanged
 
 def edited (changes : List Changed) : List (String × Changed) :=
-  changes.filterMap fun changed => changed.path.bind fun path => if changed.hunks == 0 then none else some (path, changed)
+  changes.filterMap fun changed => changed.path.bind fun path =>
+    if changed.hunks == 0 && changed.encoding == .text then none else some (path, changed)
 
 def addedLines (changes : List Changed) : List AddedLines :=
   (edited changes).map fun (path, changed) => ⟨path, changed.added.toList⟩
 
-def changedSources (policy : Policy) (changes : List Changed) : List Discovered × List (Kind × SourceFile) :=
-  let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
-  let (vendored, kept) := unvendored policy (·.path) sources
-  (vendored, kept.filterMap fun source => (kindOf policy.foreign (fun _ => true) source.path).map (·, source))
+def postImage (changed : Changed) : Option String :=
+  match changed.encoding with
+  | .text => some (String.join (changed.lines.toList.map (· ++ "\n")))
+  | .binary => none
+
+def fromDiff (policy : Policy) (kind : Kind) (path : String) (changed : Changed) : Discovered :=
+  match postImage changed with
+  | some code => place policy kind ⟨path, code⟩
+  | none => .unreadable (kindLanguage kind) ⟨path, "the diff shows the file as binary: send it with git diff --text"⟩
+
+def changedSources (policy : Policy) (changes : List Changed) : List Discovered × List (Kind × String × Changed) :=
+  let (vendored, kept) := unvendored policy (·.1) (edited changes)
+  (vendored, kept.filterMap fun (path, changed) => (kindOf policy.foreign (fun _ => true) path).map (·, path, changed))
 
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let (vendored, sources) := changedSources policy changes
-  ⟨.fragment (vendored ++ sources.map fun (kind, source) => place policy kind source), .added (addedLines changes)⟩
+  ⟨.fragment (vendored ++ sources.map fun (kind, path, changed) => fromDiff policy kind path changed), .added (addedLines changes)⟩
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -199,12 +209,14 @@ def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (Li
     | .dir => measured root fuel ((← path.readDir).toList.map (·.path) ++ pending) (listed 0)
     | .file | .symlink | .other => measured root fuel pending (listed metadata.byteSize.toNat)
 
+def contentLines (text : String) : List String := (diffLines text).map withoutReturn
+
 def disagreement (root : FilePath) (expected : SourceFile) : IO (Option IntakeError) := do
   let path := root / expected.path
   if !(← path.pathExists) then return some (.missing expected.path)
   if (← path.symlinkMetadata).type == .symlink then return none
   match ← readSource root path with
-  | .ok code => pure (if diffLines code == diffLines expected.code then none else some (.differs expected.path))
+  | .ok code => pure (if contentLines code == contentLines expected.code then none else some (.differs expected.path))
   | .error _ => pure (some (.differs expected.path))
 
 def extracted (policy : Policy) (archive : FilePath) (expected : List SourceFile) (dir : FilePath) : IO (Except IntakeError Codebase) := do
@@ -241,7 +253,10 @@ def read (policy : Policy) : Input → IO (Except IntakeError Submission)
   | .diff source => (rebuild policy <$> changesOf source).run
   | .scoped archive source => ExceptT.run do
     let changes ← changesOf source
-    let codebase ← project policy archive ((changedSources policy changes).2.map (·.2))
-    pure ⟨.project codebase, .added (addedLines changes)⟩
+    let sources := (changedSources policy changes).2
+    let codebase ← project policy archive (sources.filterMap fun (_, path, changed) => (postImage changed).map (SourceFile.mk path))
+    let blind := sources.filterMap fun (kind, path, changed) => if (postImage changed).isNone then some (fromDiff policy kind path changed) else none
+    let found := codebase.found.filter fun file => !blind.any (·.path == file.path)
+    pure ⟨.project { codebase with found := found ++ blind }, .added (addedLines changes)⟩
 
 end Linter.Intake

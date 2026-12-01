@@ -163,6 +163,14 @@ inductive Discovered where
   | orphan (file : CheckedFile)
   | skipped (file : Skipped)
 
+def Discovered.path : Discovered → String
+  | .checked file | .orphan file => file.source.path
+  | .unreadable _ problem => problem.path
+  | .skipped file => file.path
+
+def withoutReturn (text : String) : String :=
+  if text.endsWith "\r" then String.ofList text.toList.dropLast else text
+
 structure Codebase where
   found : List Discovered
   paired : List String

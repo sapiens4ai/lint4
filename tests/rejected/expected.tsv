@@ -7,7 +7,7 @@ too-large-total.sh	the archive unpacks to 209000018 bytes; the limit is 20000000
 entry-too-large.sh	archive entry src/Big.hs unpacks to 25000000 bytes; the limit is 20000000
 empty.diff	the diff is empty: nothing to check
 coloured.diff	the diff contains terminal colour codes: produce it with git diff --no-color --unified=100000
-no-hunks.diff	no changed file found: send a unified diff with hunks, produced by git diff --no-color --unified=100000
+no-file-header.diff	no changed file found: send a unified diff produced by git diff --no-color --text --unified=100000
 partial-context.diff	Main.hs: diff lacks full context, produce it with --unified=100000
 repeated-file.diff	malformed diff: A.hs appears more than once
 count-overflow.diff	F.hs: hunk has more lines than its header counts: -x = 1

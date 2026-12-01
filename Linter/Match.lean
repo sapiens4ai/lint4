@@ -157,9 +157,6 @@ def hit (matched : List Token) : Option Hit :=
 def tokenHits (region : Region) (pieces : List Piece) (tokens : List Token) : List Hit :=
   (scan pieces (visible region tokens)).filterMap hit
 
-def withoutReturn (text : String) : String :=
-  if text.endsWith "\r" then String.ofList text.toList.dropLast else text
-
 def sourceLines (file : CheckedFile) : List String := (file.source.code.splitOn "\n").map withoutReturn
 
 def shortened (text : String) : String :=

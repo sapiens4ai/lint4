@@ -1,7 +1,12 @@
 namespace Linter.Intake
 
+inductive Encoding where
+  | text | binary
+  deriving BEq
+
 structure Changed where
   path : Option String
+  encoding : Encoding
   lines : Array String
   added : Array Nat
   hunks : Nat
@@ -139,15 +144,26 @@ def closed (state : Reading) : Reading :=
 
 def fresh : Header := ⟨none, .absent⟩
 
+def started (path : Option String) : Changed := ⟨path, .text, #[], #[], 0⟩
+
+def named (state : Reading) (path : Option String) : Reading :=
+  match state.current with
+  | some changed => if changed.hunks == 0 then { state with current := some { changed with path } } else { closed state with current := some (started path) }
+  | none => { state with current := some (started path) }
+
 def step (state : Reading) (line : String) : Except String Reading :=
   if state.oldLeft + state.newLeft > 0 then
     match state.current with
     | some changed => body state changed line
     | none => .error "hunk without a file header"
-  else if line.startsWith "diff --git " then .ok { closed state with header := ⟨gitPair line, .absent⟩ }
-  else if line.startsWith "--- " then (side line).map fun old => { closed state with header := { state.header with old } }
-  else if line.startsWith "+++ " then
-    (side line).map fun new => { closed state with current := some ⟨target state.header new, #[], #[], 0⟩, header := fresh }
+  else if line.startsWith "diff --git " then
+    let header := ⟨gitPair line, .absent⟩
+    .ok { closed state with header, current := some (started ((gitPair line).bind fun (_, new) => target header (.named new))) }
+  else if line.startsWith "--- " then (side line).map fun old => { state with header := { state.header with old } }
+  else if line.startsWith "+++ " then (side line).map fun new => { named state (target state.header new) with header := fresh }
+  else if line.startsWith "deleted file mode " then .ok { state with current := state.current.map ({ · with path := none }) }
+  else if line.startsWith "Binary files " || line == "GIT binary patch" then
+    .ok { state with current := state.current.map ({ · with encoding := .binary }) }
   else if line.startsWith "@@ " then opened state line
   else .ok state
 

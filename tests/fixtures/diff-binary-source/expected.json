@@ -1,0 +1,6 @@
+{"mode": "diff", "outcome": "incomplete", "checked": {"haskell": 1, "purescript": 0, "javascript": 0, "lean": 0},
+ "findings": [],
+ "errors": [
+  {"path": "src/Store.hs", "message": "the diff shows the file as binary: send it with git diff --text"}
+ ],
+ "skipped": []}
