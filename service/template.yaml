@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: linter checks a unified diff or a zip archive sent over HTTPS
+Description: linter checks a unified diff, a zip archive or both sent over HTTPS
 Parameters:
   OriginSecret:
     Type: String

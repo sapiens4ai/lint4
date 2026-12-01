@@ -13,10 +13,13 @@ baselines or suppressions.
 
 | Job | Request |
 | --- | --- |
-| Check my change | `POST $LINT4_URL/diff`, body = `git diff --unified=100000` |
+| Check my change in its project | `POST $LINT4_URL/scoped`, body = JSON `{"archive": base64 zip of the source, "diff": git diff --unified=100000}` |
+| Check my change alone | `POST $LINT4_URL/diff`, body = `git diff --unified=100000` |
 | Check the whole project | `POST $LINT4_URL/full`, body = a zip of the source |
 
 ```sh
+jq -n --rawfile archive <(git archive --format=zip HEAD | base64) --rawfile diff <(git diff --no-color --unified=100000 main) \
+  '{archive: $archive, diff: $diff}' | curl -sS --compressed --data-binary @- "$LINT4_URL/scoped"
 git diff --unified=100000 main | curl -sS --compressed --data-binary @- "$LINT4_URL/diff"
 git archive --format=zip HEAD > src.zip && curl -sS --compressed --data-binary @src.zip "$LINT4_URL/full"
 ```
@@ -36,7 +39,8 @@ rule cannot count, so every time primitive on an added line is a no-go.
 alone does not change the outcome. Bad input gets HTTP 400 with the reason.
 
 To see findings in the terminal on every `git push` and stop a push that would
-be blocked, install the hook in a repository (needs `curl` and `jq`):
+be blocked, install the hook in a repository; it sends the pushed commit and its
+diff to `/scoped` (needs `curl`, `jq` and `base64`):
 
 ```sh
 curl -sSfL https://raw.githubusercontent.com/sapiens4ai/lint4/main/hooks/pre-push -o .git/hooks/pre-push && chmod +x .git/hooks/pre-push
@@ -81,7 +85,8 @@ Exit code: 0 passed, 1 blocked, 2 incomplete or rejected input.
 ## CI and deploy
 
 Other repositories call `uses: sapiens4ai/lint4/.github/workflows/check.yml@main`:
-it sends the pull request or push diff and annotates findings in the code.
+it sends `git archive HEAD` with the pull request or push diff to `/scoped` and
+annotates findings in the code.
 
 `service/` holds the AWS Lambda image and SAM template; deploy with
 `sam build --template service/template.yaml && sam deploy --guided`.

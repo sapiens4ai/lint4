@@ -39,7 +39,13 @@ check() {
       payload source.zip
       [[ -s source.zip ]] || { message "send the zip file as the request body"; return; }
       lint --archive source.zip ;;
-    *) message "POST /diff with a full-context diff file, or POST /full with a zip file" ;;
+    /scoped)
+      payload request.json
+      jq -j '.archive // ""' request.json 2> /dev/null | base64 -d > source.zip 2> /dev/null
+      jq -j '.diff // ""' request.json > changes.diff 2> /dev/null
+      [[ -s source.zip ]] || { message "send JSON with archive, the base64 zip, and diff, the full-context diff"; return; }
+      lint --archive source.zip --diff changes.diff ;;
+    *) message "POST /diff with a full-context diff file, POST /full with a zip file, or POST /scoped with JSON holding both" ;;
   esac
 }
 

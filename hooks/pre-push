@@ -8,8 +8,9 @@ while read -r _ local _ remote; do
   base="$remote"
   [ "$base" = "$zero" ] && base=$(for b in origin/dev origin/main; do
     m=$(git merge-base "$b" "$local" 2>/dev/null) && echo "$(git rev-list --count "$m".."$local") $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
-  report=$(git -c core.quotePath=false diff --no-color --unified=100000 "$base" "$local" \
-    | curl -sS --compressed --max-time 60 --data-binary @- "$url/diff") || { echo "lint4: service unreachable, push allowed"; continue; }
+  report=$(jq -n --rawfile archive <(git archive --format=zip "$local" | base64) \
+      --rawfile diff <(git -c core.quotePath=false diff --no-color --unified=100000 "$base" "$local") '{archive: $archive, diff: $diff}' \
+    | curl -sS --compressed --max-time 60 --data-binary @- "$url/scoped") || { echo "lint4: service unreachable, push allowed"; continue; }
   if ! outcome=$(jq -er .outcome <<< "$report" 2>/dev/null); then
     jq -r '.error // .' <<< "$report" 2>/dev/null | sed 's/^/lint4: /'
     continue

@@ -32,10 +32,12 @@ jobs:
             m=$(git merge-base "$b" HEAD 2>/dev/null) && echo "$(git rev-list --count "$m"..HEAD) $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
           git -c core.quotePath=false diff --no-color --unified=100000 "$BASE" HEAD > change.diff
           [ -s change.diff ] || { echo "Nothing changed"; exit 0; }
+          jq -n --rawfile archive <(git archive --format=zip HEAD | base64) --rawfile diff change.diff \
+            '{archive: $archive, diff: $diff}' > request.json
           status=$(curl -sS --compressed --retry 2 --retry-all-errors --max-time 120 \
-            --data-binary @change.diff -o report.json -w '%{http_code}' "$URL/diff")
+            --data-binary @request.json -o report.json -w '%{http_code}' "$URL/scoped")
           [ "$status" = 200 ] || { echo "::error title=lint4::HTTP $status $(cat report.json)"; exit 1; }
-          jq -r '.findings[] | "::\({"no-go":"error","warning":"warning"}[.severity] // "notice") file=\(.path),line=\(.line),col=\(.column),title=\(.rule)::\(.why). \(.fix)"' report.json
+          jq -r 'def data: gsub("%"; "%25") | gsub("\n"; "%0A"); .findings[] | "::\({"no-go":"error","warning":"warning"}[.severity] // "notice") file=\(.path),line=\(.line),col=\(.column),title=\(.rule)::\(.snippet | data). \(.why). \(.fix)"' report.json
           jq -r '.errors[] | "::error file=\(.path),title=lint4::\(.message)"' report.json
           jq -r '.skipped[]? | "::notice file=\(.path),title=lint4::skipped as \(.reason)"' report.json
           outcome=$(jq -r .outcome report.json)
