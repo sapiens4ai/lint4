@@ -14,11 +14,11 @@ structure Foreign where
 
 inductive Marker where
   | header (phrases : List (List String))
-  | minified (languages : List Language) (maxLines : Nat) (longest : Nat)
+  | minified (maxLines : Nat) (longest : Nat)
 
 def Marker.reason : Marker → Skip
   | .header _ => .generated
-  | .minified _ _ _ => .minified
+  | .minified _ _ => .minified
 
 structure Policy where
   vendored : List String
@@ -73,21 +73,21 @@ def kindOf (foreign : Foreign) (hosted : String → Bool) (path : String) : Opti
     else (Language.ofExtension extension).map .source
   | none => none
 
-def marks (language : Language) (code : String) : Marker → Bool
-  | .header phrases =>
-    (lexFile language code).toOption.any fun tokens =>
-      let head := String.join ((tokens.takeWhile (·.kind == .comment)).toList.map (·.text))
-      phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
-  | .minified languages maxLines longest =>
-    let lines := (code.trimAsciiEnd.toString.splitOn "\n")
-    languages.contains language && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
-
 def kindLanguage : Kind → Language
   | .source language => language
   | .orphan => .javascript
 
+def marks (kind : Kind) (code : String) : Marker → Bool
+  | .header phrases =>
+    (lexFile (kindLanguage kind) code).toOption.any fun tokens =>
+      let head := String.join ((tokens.takeWhile (·.kind == .comment)).toList.map (·.text))
+      phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
+  | .minified maxLines longest =>
+    let lines := (code.trimAsciiEnd.toString.splitOn "\n")
+    kind matches .orphan && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
+
 def place (policy : Policy) (kind : Kind) (source : SourceFile) : Discovered :=
-  match policy.generated.find? (marks (kindLanguage kind) source.code), kind with
+  match policy.generated.find? (marks kind source.code), kind with
   | some marker, _ => .skipped ⟨source.path, marker.reason⟩
   | none, .source language => .checked ⟨language, source⟩
   | none, .orphan => .orphan source.path
