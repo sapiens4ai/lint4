@@ -75,13 +75,12 @@ inductive TokenShape where
   | suffix (ending : String)
   | capitalized
   | except (shape : TokenShape) (excluded : TokenShape)
-  | oneOf (shapes : List TokenShape)
 
 inductive Piece where
   | exact (shape : TokenShape)
   | anyOf (shapes : List TokenShape)
   | lineStart (shape : TokenShape)
-  | many (shape : TokenShape)
+  | many (shapes : List TokenShape)
   | notBefore (shapes : List TokenShape)
   | notAfter (shapes : List TokenShape)
   | sameLine
@@ -137,9 +136,13 @@ structure CheckedFile where
   source : SourceFile
   tokens : List Token
 
+inductive Added where
+  | only (lines : List Nat)
+  | every
+
 structure AddedLines where
   path : String
-  lines : List Nat
+  added : Added
 
 structure FileError where
   path : String

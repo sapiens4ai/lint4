@@ -41,7 +41,9 @@ def timer : Rule where
                               ⟨"Pulse.purs", "module Pulse where\nforeign import pulse :: Effect Unit -> Effect Unit\n"⟩,
                               ⟨"Pulse.js", "export const pulse = (f) => () => setInterval(f, 1000);\n"⟩] },
                    { bad := [⟨"Limit.hs", "withLimit = timeout 5000000\n"⟩, ⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩],
-                     good := [⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩] }] },
+                     good := [⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩] },
+                   { bad := [⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩, ⟨"Fetch.hs", "main = timeout (seconds 5) (fetch url)\n"⟩],
+                     good := [⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩] }] },
     { detector := .fixed .noGo (.once [
         .tokens [.purescript] .code ([segments ["delay", "later", "later'", "setTimeout", "setInterval", "setTimer"]] ++ applied),
         .tokens [.javascript] .code
@@ -56,7 +58,10 @@ def timer : Rule where
                               ⟨"Good.js", "export const hint = \"setTimeout(f, 100)\";\nexport const note = `setInterval(tick)`;\n" ++
                        "export const setTimeoutMs = 100;\n"⟩] },
                    { bad := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩, ⟨"Timer.purs", "main = void $ N.setTimer 1000 tick\n"⟩],
-                     good := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩] }] },
+                     good := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩] },
+                   { bad := [⟨"Poll.purs", "module Poll where\n"⟩,
+                             ⟨"Poll.js", "export const later = (f) => () => setTimeout(f, 100);\nexport const poll = (f) => () => setImmediate(f);\n"⟩],
+                     good := [⟨"Poll.purs", "module Poll where\n"⟩, ⟨"Poll.js", "export const later = (f) => () => setTimeout(f, 100);\n"⟩] }] },
     { detector := .fixed .noGo (.once [.tokens [.lean] .code [names .identifier ["IO.sleep"]]])
       examples := [{ bad := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Retry.lean", "def retry : IO Unit := IO.sleep 5\n"⟩],
                      good := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Worker.lean", "def wait : String := \"IO.sleep\"\n"⟩] }] }]

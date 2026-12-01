@@ -21,9 +21,12 @@ def outcome (findings : List Finding) (errors : List FileError) (unchecked : Lis
   else if errors.isEmpty && unchecked.isEmpty then .passed
   else .incomplete
 
+def covers (span : Span) : Added → Bool
+  | .only lines => lines.any fun line => span.first ≤ line && line ≤ span.last
+  | .every => true
+
 def touches (added : List AddedLines) (finding : Finding) : Bool :=
-  added.any fun entry =>
-    entry.path == finding.path && entry.lines.any fun line => finding.span.first ≤ line && line ≤ finding.span.last
+  added.any fun entry => entry.path == finding.path && covers finding.span entry.added
 
 def touchesPath (added : List AddedLines) (path : String) : Bool :=
   added.any fun entry => entry.path == path || entry.path.startsWith (path ++ "/")

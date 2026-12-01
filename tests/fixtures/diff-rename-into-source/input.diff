@@ -1,0 +1,4 @@
+diff --git a/notes/Bad.txt b/src/Bad.hs
+similarity index 100%
+rename from notes/Bad.txt
+rename to src/Bad.hs

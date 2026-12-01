@@ -146,30 +146,43 @@ def changesIn (text : String) : Except IntakeError (List Changed) := do
   else if (text.splitOn "\x1b[").length > 1 then throw .coloured
   else throw .unchanged
 
-def edited (changes : List Changed) : List (String × Changed) :=
+def checkable (policy : Policy) (path : String) : Bool :=
+  (languageOf policy.foreign path).isSome && (vendoredRoot policy path).isNone
+
+def movedIn (policy : Policy) (path : String) (changed : Changed) : Bool :=
+  checkable policy path && changed.origin.any fun origin => !checkable policy origin
+
+def edited (policy : Policy) (changes : List Changed) : List (String × Changed) :=
   changes.filterMap fun changed => changed.path.bind fun path =>
-    if changed.hunks == 0 && changed.encoding == .text then none else some (path, changed)
+    if changed.hunks == 0 && changed.encoding == .text && !movedIn policy path changed then none else some (path, changed)
 
-def addedLines (changes : List Changed) : List AddedLines :=
-  (edited changes).map fun (path, changed) => ⟨path, changed.added.toList⟩
+def addedLines (policy : Policy) (changes : List Changed) : List AddedLines :=
+  (edited policy changes).map fun (path, changed) => ⟨path, if movedIn policy path changed then .every else .only changed.added.toList⟩
 
-def postImage (changed : Changed) : Option String :=
-  match changed.encoding with
-  | .text => some (String.join (changed.lines.toList.map (· ++ "\n")))
-  | .binary => none
+inductive Content where
+  | text (code : String)
+  | binary
+  | moved
+
+def content (changed : Changed) : Content :=
+  match changed.encoding, changed.hunks with
+  | .binary, _ => .binary
+  | .text, 0 => .moved
+  | .text, _ => .text (String.join (changed.lines.toList.map (· ++ "\n")))
 
 def fromDiff (policy : Policy) (language : Language) (path : String) (changed : Changed) : Discovered :=
-  match postImage changed with
-  | some code => place policy [] language ⟨path, code⟩
-  | none => .unreadable language ⟨path, "the diff shows the file as binary: send it with git diff --text"⟩
+  match content changed with
+  | .text code => place policy [] language ⟨path, code⟩
+  | .binary => .unreadable language ⟨path, "the diff shows the file as binary: send it with git diff --text"⟩
+  | .moved => .unreadable language ⟨path, "the diff moves the file here without its content: send it with git diff --no-renames"⟩
 
 def changedSources (policy : Policy) (changes : List Changed) : List (Language × String × Changed) :=
-  (edited changes).filterMap fun (path, changed) =>
+  (edited policy changes).filterMap fun (path, changed) =>
     if (vendoredRoot policy path).isSome then none else (languageOf policy.foreign path).map (·, path, changed)
 
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let found := (changedSources policy changes).map fun (language, path, changed) => fromDiff policy language path changed
-  .fragment (vendoredRoots policy ((edited changes).map (·.1)) ++ found) (addedLines changes)
+  .fragment (vendoredRoots policy ((edited policy changes).map (·.1)) ++ found) (addedLines policy changes)
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -246,10 +259,14 @@ def read (policy : Policy) : Input → IO (Except IntakeError Submission)
   | .scoped archive source => ExceptT.run do
     let changes ← changesOf source
     let sources := changedSources policy changes
-    let codebase ← project policy archive (sources.filterMap fun (_, path, changed) => (postImage changed).map (SourceFile.mk path))
-    let blind := sources.filterMap fun (language, path, changed) =>
-      if (postImage changed).isNone then some (fromDiff policy language path changed) else none
+    let expected := sources.filterMap fun (_, path, changed) => match content changed with
+      | .text code => some ⟨path, code⟩
+      | .binary | .moved => none
+    let codebase ← project policy archive expected
+    let blind := sources.filterMap fun (language, path, changed) => match content changed with
+      | .binary => some (fromDiff policy language path changed)
+      | .text _ | .moved => none
     let found := codebase.found.filter fun file => !blind.any (·.path == file.path)
-    pure (.project { codebase with found := found ++ blind } (.added (addedLines changes)))
+    pure (.project { codebase with found := found ++ blind } (.added (addedLines policy changes)))
 
 end Linter.Intake

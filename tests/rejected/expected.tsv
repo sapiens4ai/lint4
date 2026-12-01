@@ -16,3 +16,4 @@ count-underflow-next-file.diff	F.hs: malformed hunk line: diff --git a/G.hs b/G.
 lying-size.sh	archive entry src/Big.hs unpacks to 25000000 bytes; the limit is 20000000
 scoped-missing	the diff changes src/New.hs but the archive does not contain it: send the archive and the diff of one commit
 scoped-stale	src/Store.hs in the archive differs from the diff: send the archive and the diff of one commit
+unnamed-path.diff	malformed diff: a diff --git header names no path that can be read

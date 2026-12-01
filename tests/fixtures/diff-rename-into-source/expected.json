@@ -1,0 +1,6 @@
+{"mode": "diff", "outcome": "incomplete", "checked": {"haskell": 1, "purescript": 0, "javascript": 0, "lean": 0},
+ "findings": [],
+ "errors": [
+  {"path": "src/Bad.hs", "message": "the diff moves the file here without its content: send it with git diff --no-renames"}
+ ],
+ "skipped": []}

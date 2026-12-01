@@ -4,12 +4,23 @@ inductive Encoding where
   | text | binary
   deriving BEq
 
+inductive Target where
+  | named (path : String)
+  | deleted
+  | unnamed
+
 structure Changed where
-  path : Option String
+  target : Target
+  origin : Option String
   encoding : Encoding
   lines : Array String
   added : Array Nat
   hunks : Nat
+
+def Changed.path (changed : Changed) : Option String :=
+  match changed.target with
+  | .named path => some path
+  | .deleted | .unnamed => none
 
 inductive Side where
   | absent
@@ -109,7 +120,11 @@ def range (field : String) : Option (Nat × Nat) :=
   | [start, count] => start.toNat?.bind fun first => count.toNat?.map (first, ·)
   | _ => none
 
-def label (changed : Changed) : String := changed.path.getD "/dev/null"
+def label (changed : Changed) : String :=
+  match changed.target with
+  | .named path => path
+  | .deleted => "/dev/null"
+  | .unnamed => "a file without a readable path"
 
 def opened (state : Reading) (line : String) : Except String Reading :=
   match state.current, line.splitOn " " with
@@ -144,12 +159,25 @@ def closed (state : Reading) : Reading :=
 
 def fresh : Header := ⟨none, .absent⟩
 
-def started (path : Option String) : Changed := ⟨path, .text, #[], #[], 0⟩
+def started (target : Target) : Changed := ⟨target, none, .text, #[], #[], 0⟩
 
-def named (state : Reading) (path : Option String) : Reading :=
+def targetOf : Option String → Target
+  | some path => .named path
+  | none => .deleted
+
+def named (state : Reading) (target : Target) : Reading :=
   match state.current with
-  | some changed => if changed.hunks == 0 then { state with current := some { changed with path } } else { closed state with current := some (started path) }
-  | none => { state with current := some (started path) }
+  | some changed => if changed.hunks == 0 then { state with current := some { changed with target } } else { closed state with current := some (started target) }
+  | none => { state with current := some (started target) }
+
+def field (line : String) (name : String) : String :=
+  let text := (line.drop name.length).toString
+  match quoted text.toList with
+  | some (path, _) => path
+  | none => text
+
+def edit (state : Reading) (change : Changed → Changed) : Reading :=
+  { state with current := state.current.map change }
 
 def step (state : Reading) (line : String) : Except String Reading :=
   if state.oldLeft + state.newLeft > 0 then
@@ -158,12 +186,14 @@ def step (state : Reading) (line : String) : Except String Reading :=
     | none => .error "hunk without a file header"
   else if line.startsWith "diff --git " then
     let header := ⟨gitPair line, .absent⟩
-    .ok { closed state with header, current := some (started ((gitPair line).bind fun (_, new) => target header (.named new))) }
+    let path := (gitPair line).bind fun (_, new) => target header (.named new)
+    .ok { closed state with header, current := some (started (path.elim .unnamed .named)) }
   else if line.startsWith "--- " then (side line).map fun old => { state with header := { state.header with old } }
-  else if line.startsWith "+++ " then (side line).map fun new => { named state (target state.header new) with header := fresh }
-  else if line.startsWith "deleted file mode " then .ok { state with current := state.current.map ({ · with path := none }) }
-  else if line.startsWith "Binary files " || line == "GIT binary patch" then
-    .ok { state with current := state.current.map ({ · with encoding := .binary }) }
+  else if line.startsWith "+++ " then (side line).map fun new => { named state (targetOf (target state.header new)) with header := fresh }
+  else if line.startsWith "deleted file mode " then .ok (edit state ({ · with target := .deleted }))
+  else if line.startsWith "rename from " then .ok (edit state ({ · with origin := some (field line "rename from ") }))
+  else if line.startsWith "rename to " then .ok (edit state ({ · with target := .named (field line "rename to ") }))
+  else if line.startsWith "Binary files " || line == "GIT binary patch" then .ok (edit state ({ · with encoding := .binary }))
   else if line.startsWith "@@ " then opened state line
   else .ok state
 
@@ -180,6 +210,7 @@ def parse (text : String) : Except String (List Changed) := do
   let state ← (diffLines text).foldlM step ⟨#[], none, fresh, 0, 0⟩
   if state.oldLeft + state.newLeft > 0 then throw "diff ends inside a hunk: the hunk has fewer lines than its header counts"
   let changes := (closed state).done.toList
+  if changes.any (·.target matches .unnamed) then throw "malformed diff: a diff --git header names no path that can be read"
   match repeatedPath changes with
   | some path => throw s!"malformed diff: {path} appears more than once"
   | none => pure changes

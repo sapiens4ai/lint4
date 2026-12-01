@@ -55,7 +55,7 @@ def eitherDecode : Rule where
                        "bytes text = B64.decode (encodeUtf8 text)\nraw text = Base64.decode text\nrows bytes = Flat.decode bytes\n"⟩] }] }]
 
 def wildcardClause : List Piece :=
-  [.lineStart (.kind .identifier), .many (.word .identifier "_"), .exact (.word .symbol "=")]
+  [.lineStart (.kind .identifier), wildcard, .many [.word .identifier "_"], .exact (.word .symbol "=")]
 
 def lenientAccessor : Rule where
   id := ⟨.errors, "lenient-accessor"⟩
@@ -108,17 +108,22 @@ def swallowedException : Rule where
 
 def capturing : Piece := segments ["try", "tryJust", "tryIOError", "tryAny", "waitCatch", "runExceptT", "attempt"]
 
-def dropped : List Piece :=
-  [.notAfter [.except (.kind .identifier) (.word .identifier "do")],
-    names .identifier ["void", "mapM_", "forM_", "traverse_", "for_", "launchAff_", "_"],
-    .many (.oneOf (["$", "(", ".", "<<<", "<-"].map (.word .symbol ·) ++ ["liftIO", "lift", "liftEffect", "liftAff"].map (.word .identifier ·)))]
+def statementStart : Piece :=
+  .notAfter [["do", "let", "then", "else", "in", "of"].foldl (fun shape word => .except shape (.word .identifier word)) (.kind .identifier)]
 
-def sequenced : List Piece := [names .symbol [">>", "*>"]]
+def leads : List String := ["void", "mapM_", "forM_", "traverse_", "for_", "launchAff_", "_"]
 
-def leanDropped : List Piece :=
-  [names .identifier ["discard", "_"], .many (.oneOf (["<|", "$", "(", "←", "<-", ":="].map (.word .symbol ·)))]
+def wrappers : List TokenShape :=
+  ["$", "(", ".", "<<<", "<-"].map (.word .symbol ·) ++ ["liftIO", "lift", "liftEffect", "liftAff"].map (.word .identifier ·)
 
-def leanCapturing : Piece := .anyOf [.segment "toBaseIO", .word .identifier "IO.wait", .word .identifier "IO.waitAny"]
+def dropped : List Piece := [statementStart, names .identifier leads, .many wrappers]
+
+def sequenced (argument : Piece) : List Piece :=
+  [.notAfter (wrappers ++ leads.map (.word .identifier ·)), capturing, argument, names .symbol [">>", "*>"]]
+
+def leanWrappers : List TokenShape := ["<|", "$", "←", "<-", ":="].map (.word .symbol ·)
+
+def leanDropped : List Piece := [statementStart, names .identifier ["discard", "_"]]
 
 def discardedResult : Rule where
   id := ⟨.errors, "discarded-result"⟩
@@ -128,28 +133,35 @@ def discardedResult : Rule where
     { detector := .fixed .warning (.tokens [.haskell, .purescript] .code (dropped ++ [capturing]))
       examples := [{ bad := [⟨"Bad.hs", "main = do\n  void $ liftIO $ try (removeFile path)\n  _ <- tryJust missing (removeFile path)\n" ++
                                "  mapM_ (try . removeFile) paths\n"⟩,
-                             ⟨"Bad.purs", "main = launchAff_ (attempt (saveUser user))\nsave = void <<< attempt\n"⟩],
+                             ⟨"Bad.purs", "save = void <<< attempt\n"⟩],
                      good := [⟨"Good.hs", "main = do\n  result <- try (removeFile path)\n  either report pure result\n  _ <- forkIO worker\n  void (forkIO worker)\n"⟩,
-                              ⟨"Good.purs", "fresh m = case m.preview of\n  Just request | M.Ready cached _ <- try m.preview -> Nothing\n  _ -> Just m\n"⟩] }] },
-    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code ([capturing, .skipBalanced] ++ sequenced))
+                              ⟨"Good.purs", "fresh m = case m.preview of\n  Just request | M.Ready cached _ <- try m.preview -> Nothing\n  _ -> Just m\n"⟩] },
+                   { bad := [⟨"Any.hs", "main = if ready then void (tryAny save) else pure ()\n"⟩],
+                     good := [⟨"Any.hs", "main = if ready then void (forkIO save) else pure ()\n"⟩] },
+                   { bad := [⟨"Launch.purs", "main = launchAff_ (attempt save)\n"⟩],
+                     good := [⟨"Launch.purs", "main = launchAff_ save\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code (sequenced .skipBalanced))
       examples := [{ bad := [⟨"Bad.hs", "main = try (removeFile path) >> pure ()\n"⟩],
                      good := [⟨"Good.hs", "main = try (removeFile path >> pure ()) >>= either report pure\n"⟩] }] },
-    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code ([capturing, .exact (.kind .identifier)] ++ sequenced))
+    { detector := .fixed .warning (.tokens [.haskell, .purescript] .code (sequenced (.exact (.kind .identifier))))
       examples := [{ bad := [⟨"Bad.purs", "main = attempt save *> pure unit\n"⟩],
                      good := [⟨"Good.purs", "main = attempt save >>= either report pure\n"⟩] }] },
-    { detector := .fixed .warning (.tokens [.lean] .code (leanDropped ++ [leanCapturing]))
+    { detector := .fixed .warning (.tokens [.lean] .code (leanDropped ++ [.many (.word .symbol "(" :: leanWrappers),
+        .anyOf [.segment "toBaseIO", .word .identifier "IO.wait", .word .identifier "IO.waitAny"]]))
       examples := [{ bad := [⟨"Bad.lean", "def run (task : Task (Except IO.Error Unit)) : IO Unit := do\n  discard <| IO.wait task\n" ++
                                "  let _ := (← save.toBaseIO)\n  _ ← EIO.toBaseIO save\n"⟩],
                      good := [⟨"Good.lean", "def run (task : Task (Except IO.Error Unit)) : IO Unit := do\n  discard <| save\n" ++
                        "  discard <| IO.ofExcept (← IO.wait task)\n  let _ ← save\n  match ← save.toBaseIO with\n  | .error _ => pure ()\n  | .ok _ => pure ()\n"⟩] }] },
     { detector := .fixed .warning (.tokens [.lean] .code
-        [names .identifier ["discard", "_"], .gap 3, .skipBalanced, .exact (.word .symbol "."), .exact (.segment "toBaseIO")])
+        (leanDropped ++ [.many leanWrappers, .skipBalanced, .exact (.word .symbol "."), .exact (.segment "toBaseIO")]))
       examples := [{ bad := [⟨"Bad.lean", "def run : IO Unit := do\n  discard (IO.FS.removeFile path).toBaseIO\n" ++
                                "  let _ ← (IO.FS.removeFile path).toBaseIO\n"⟩],
-                     good := [⟨"Good.lean", "def run : IO Unit := do\n  let r ← (IO.FS.removeFile path).toBaseIO\n  IO.ofExcept r\n"⟩] }] }]
+                     good := [⟨"Good.lean", "def run : IO Unit := do\n  let r ← (IO.FS.removeFile path).toBaseIO\n  IO.ofExcept r\n" ++
+                       "def each (act : IO Unit) : Nat → IO (Except IO.Error Unit)\n  | _ => (act).toBaseIO\n" ++
+                       "def lifted (act : IO Unit) := fun _ => (act).toBaseIO\n"⟩] }] }]
 
 def literalBranch : List Piece :=
-  [.exact (.kind .text)] ++ symbols ["->"] ++ [.many (.except (.kind .identifier) (.word .identifier "_"))]
+  [.exact (.kind .text)] ++ symbols ["->"] ++ [.many [.except (.kind .identifier) (.word .identifier "_")]]
 
 def lenientDecoder : Rule where
   id := ⟨.errors, "lenient-decoder"⟩
