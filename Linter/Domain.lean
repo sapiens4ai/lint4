@@ -160,7 +160,7 @@ structure Skipped where
 inductive Discovered where
   | checked (file : CheckedFile)
   | unreadable (language : Language) (problem : FileError)
-  | orphan (path : String)
+  | orphan (file : CheckedFile)
   | skipped (file : Skipped)
 
 structure Codebase where

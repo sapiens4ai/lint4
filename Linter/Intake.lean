@@ -55,7 +55,7 @@ def IntakeError.message : IntakeError → String
   | .unchanged => "no changed file found: send a unified diff with hunks, produced by git diff --no-color --unified=100000"
   | .oversized excess => excess.message
   | .escaping entry => s!"archive entry {entry} points outside the archive"
-  | .nothing => "nothing to check: the archive has no .hs, .purs, .lean or FFI .js files"
+  | .nothing => "nothing to check: the archive has no .hs, .purs, .lean or .js files"
 
 inductive Kind where
   | source (language : Language)
@@ -90,13 +90,16 @@ def marks (kind : Kind) (code : String) (lexed : Except LexError (Array Token)) 
 def lexError (path : String) (problem : LexError) : FileError :=
   ⟨path, s!"{problem.position.line}:{problem.position.column}: {problem.message}"⟩
 
+def checkedAs : Kind → CheckedFile → Discovered
+  | .source _, file => .checked file
+  | .orphan, file => .orphan file
+
 def place (policy : Policy) (kind : Kind) (source : SourceFile) : Discovered :=
   let lexed := lexFile (kindLanguage kind) source.code
-  match policy.generated.find? (marks kind source.code lexed), kind, lexed with
-  | some marker, _, _ => .skipped ⟨source.path, marker.reason⟩
-  | none, .source language, .ok tokens => .checked ⟨language, source, tokens.toList⟩
-  | none, .source language, .error problem => .unreadable language (lexError source.path problem)
-  | none, .orphan, _ => .orphan source.path
+  match policy.generated.find? (marks kind source.code lexed), lexed with
+  | some marker, _ => .skipped ⟨source.path, marker.reason⟩
+  | none, .ok tokens => checkedAs kind ⟨kindLanguage kind, source, tokens.toList⟩
+  | none, .error problem => .unreadable (kindLanguage kind) (lexError source.path problem)
 
 def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
   paths.filter fun path =>
@@ -120,10 +123,9 @@ def found (policy : Policy) (root : FilePath) (names : List String) (name : Stri
   match kindOf policy.foreign names.contains name with
   | none => pure []
   | some kind =>
-    match ← readSource root (root / name), kind with
-    | .ok code, _ => pure [place policy kind ⟨name, code⟩]
-    | .error message, .source language => pure [.unreadable language ⟨name, message⟩]
-    | .error _, .orphan => pure [.orphan name]
+    match ← readSource root (root / name) with
+    | .ok code => pure [place policy kind ⟨name, code⟩]
+    | .error message => pure [.unreadable (kindLanguage kind) ⟨name, message⟩]
 
 def vendoredRoot (policy : Policy) (path : String) : Option String :=
   (System.FilePath.mk path).components.head?.filter policy.vendored.contains
@@ -177,8 +179,8 @@ def admitted (limits : Limits) (found : List Entry) : Except IntakeError Unit :=
   | _ :: _, none, none => .ok ()
 
 def isChecked : Discovered → Bool
-  | .checked _ | .unreadable _ _ => true
-  | .orphan _ | .skipped _ => false
+  | .checked _ | .orphan _ | .unreadable _ _ => true
+  | .skipped _ => false
 
 def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (List Entry)
   | 0, _, found => pure found

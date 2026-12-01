@@ -241,7 +241,7 @@ def duplicates (minTokens : Nat) (ignored : List String) (files : List CheckedFi
     | _, _, _ => none
 
 def orphanHit : Discovered → List (String × Hit)
-  | .orphan path => [(path, ⟨⟨1, 1⟩, ⟨1, 1⟩, path⟩)]
+  | .orphan file => [(file.source.path, ⟨⟨1, 1⟩, ⟨1, 1⟩, file.source.path⟩)]
   | .checked _ | .unreadable _ _ | .skipped _ => []
 
 def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List CheckedFile) : List (String × Hit) :=

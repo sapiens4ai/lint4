@@ -27,17 +27,17 @@ def touches (added : List AddedLines) (finding : Finding) : Bool :=
     entry.path == finding.path && entry.lines.any fun line => finding.span.first ≤ line && line ≤ finding.span.last
 
 def checkedFile : Discovered → List CheckedFile
-  | .checked file => [file]
-  | .unreadable _ _ | .orphan _ | .skipped _ => []
+  | .checked file | .orphan file => [file]
+  | .unreadable _ _ | .skipped _ => []
 
 def unreadable : Discovered → List FileError
   | .unreadable _ problem => [problem]
   | .checked _ | .orphan _ | .skipped _ => []
 
 def counted : Discovered → List Language
-  | .checked file => [file.language]
+  | .checked file | .orphan file => [file.language]
   | .unreadable language _ => [language]
-  | .orphan _ | .skipped _ => []
+  | .skipped _ => []
 
 def skippedFile : Discovered → List Skipped
   | .skipped file => [file]

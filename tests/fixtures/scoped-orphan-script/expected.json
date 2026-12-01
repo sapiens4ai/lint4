@@ -1,0 +1,7 @@
+{"mode": "scoped", "outcome": "blocked", "checked": {"haskell": 0, "purescript": 0, "javascript": 1, "lean": 0},
+ "findings": [
+  {"rule": "boundary/ffi", "severity": "warning", "path": "src/app.js", "line": 1, "column": 1, "span": {"first": 1, "last": 1}, "snippet": "src/app.js"},
+  {"rule": "errors/swallowed-exception", "severity": "no-go", "path": "src/app.js", "line": 3, "column": 26, "span": {"first": 3, "last": 3}, "snippet": "catch { return null ; }"}
+ ],
+ "errors": [],
+ "skipped": []}

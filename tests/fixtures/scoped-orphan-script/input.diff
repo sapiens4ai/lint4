@@ -1,0 +1,10 @@
+diff --git a/src/app.js b/src/app.js
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/src/app.js
+@@ -0,0 +1,4 @@
++export const poll = (f) => setInterval(f, 1000);
++export const read = (u) => {
++  try { return u.name; } catch { return null; }
++};
