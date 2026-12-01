@@ -218,9 +218,10 @@ def jsonTextSearch : Rule where
   fix := "Decode the JSON and inspect its fields"
   checks := [
     { detector := .fixed .couldBeBetter (.tokens [.lean] .code
-        [.anyOf [.containing .identifier "compress.contains", .containing .identifier "pretty.contains"]])
+        [.notAfter [.word .symbol "!"], .anyOf [.containing .identifier "compress.contains", .containing .identifier "pretty.contains"]])
       examples := [{ bad := [⟨"Bad.lean", "def ok (j : Lean.Json) : Bool := j.compress.contains \"ready\"\n"⟩],
-                     good := [⟨"Good.lean", "def ok (j : Lean.Json) : Bool := j.getObjValAs? String \"status\" == .ok \"ready\"\n"⟩] }] }]
+                     good := [⟨"Good.lean", "def ok (j : Lean.Json) : Bool := j.getObjValAs? String \"status\" == .ok \"ready\"\n" ++
+                       "def sealed (j : Lean.Json) (secret : String) : Bool := !j.compress.contains secret\n"⟩] }] }]
 
 def continued : Piece := .notBefore (["*>", "<*", ">>", ">>=", "<>", "<$", "$>", "<$>", "<#>", "<|>", "#"].map (.word .symbol ·))
 
