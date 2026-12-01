@@ -116,29 +116,30 @@ def readSource (root path : FilePath) : IO (Except String String) := do
   | .ok bytes => pure (decoded bytes)
   | .error problem => pure (.error ((toString problem).replace (root.toString ++ "/") ""))
 
-def found (policy : Policy) (root : FilePath) (names : List String) (path : FilePath) : IO (List Discovered) := do
-  let name := relative root path
+def found (policy : Policy) (root : FilePath) (names : List String) (name : String) : IO (List Discovered) := do
   match kindOf policy.foreign names.contains name with
   | none => pure []
   | some kind =>
-    match ← readSource root path, kind with
+    match ← readSource root (root / name), kind with
     | .ok code, _ => pure [place policy kind ⟨name, code⟩]
     | .error message, .source language => pure [.unreadable language ⟨name, message⟩]
     | .error _, .orphan => pure [.orphan name]
 
-def vendoredPath (policy : Policy) (path : String) : Bool :=
-  (System.FilePath.mk path).components.head?.any policy.vendored.contains
+def vendoredRoot (policy : Policy) (path : String) : Option String :=
+  (System.FilePath.mk path).components.head?.filter policy.vendored.contains
+
+def unvendored (policy : Policy) (path : α → String) (items : List α) : List Discovered × List α :=
+  (((items.filterMap (vendoredRoot policy ∘ path)).eraseDups.map fun root => .skipped ⟨root, .vendored⟩),
+    items.filter fun item => (vendoredRoot policy (path item)).isNone)
 
 def collect (policy : Policy) (root : FilePath) : IO Codebase := do
-  let paths ← root.walkDir fun dir => do
-    let link := (← dir.symlinkMetadata).type == .symlink
-    pure (!link && !vendoredPath policy (relative root dir))
+  let paths ← root.walkDir fun dir => do pure ((← dir.symlinkMetadata).type != .symlink)
   let mut plain : List FilePath := []
   for path in paths do
     if (← path.symlinkMetadata).type != .symlink then plain := path :: plain
   let names := plain.reverse.map (relative root ·)
-  let vendored := (names.filter (vendoredPath policy)).map fun name => Discovered.skipped ⟨name, .vendored⟩
-  let discovered ← plain.reverse.flatMapM (found policy root names)
+  let (vendored, kept) := unvendored policy id names
+  let discovered ← kept.flatMapM (found policy root names)
   pure ⟨vendored ++ discovered, pairedHosts policy.foreign names⟩
 
 def changesIn (text : String) : Except IntakeError (List Changed) := do
@@ -156,10 +157,9 @@ def addedLines (changes : List Changed) : List AddedLines :=
 
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
-  let found := sources.filterMap fun source =>
-    (kindOf policy.foreign (fun _ => true) source.path).map fun kind =>
-      if vendoredPath policy source.path then .skipped ⟨source.path, .vendored⟩ else place policy kind source
-  .diff found (addedLines changes)
+  let (vendored, kept) := unvendored policy (·.path) sources
+  let found := kept.filterMap fun source => (kindOf policy.foreign (fun _ => true) source.path).map (place policy · source)
+  .diff (vendored ++ found) (addedLines changes)
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
