@@ -1,6 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 url="${LINT4_URL:-https://dev.sapiens4.ai/lint4}"
+upstream="${1:-origin}"
 limit=5500000
 zero=0000000000000000000000000000000000000000
 work=$(mktemp -d)
@@ -9,10 +10,11 @@ status=0
 while read -r _ local _ remote; do
   [ "$local" = "$zero" ] && continue
   base="$remote"
-  git cat-file -e "$base^{commit}" 2>/dev/null || base=$(for b in origin/dev origin/main origin/HEAD; do
+  git cat-file -e "$base^{commit}" 2>/dev/null || base=$(for b in "$upstream/dev" "$upstream/main" "$upstream/HEAD"; do
     m=$(git merge-base "$b" "$local" 2>/dev/null) && echo "$(git rev-list --count "$m".."$local") $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
-  if [ -z "$base" ] || ! git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --unified=100000 "$base" "$local" > "$work/diff"; then
-    echo "lint4: no diff of $local against a known base (origin/dev, origin/main or origin/HEAD)"
+  if [ -z "$base" ] || ! git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --no-renames --unified=100000 \
+      "$base" "$local" -- '*.hs' '*.purs' '*.lean' '*.js' > "$work/diff"; then
+    echo "lint4: no diff of $local against a known base ($upstream/dev, $upstream/main or $upstream/HEAD)"
     status=1
     continue
   fi
@@ -23,7 +25,7 @@ while read -r _ local _ remote; do
   cp "$work/diff" "$work/request"
   if [ -n "$specs" ]; then
     set -f
-    git --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip "$local" -- $specs | base64 > "$work/archive"
+    git -c core.attributesFile=/dev/null -c core.autocrlf=false --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip "$local" -- $specs | base64 > "$work/archive"
     archived=$?
     set +f
     if [ "$archived" != 0 ]; then
@@ -40,9 +42,11 @@ while read -r _ local _ remote; do
       echo "lint4: the archive and diff exceed $limit bytes, so only the diff is checked"
     fi
   fi
-  report=$(curl -sS --compressed --max-time 60 -H "content-type: $type" --data-binary @"$work/request" "$url/$endpoint" 2>&1)
-  if ! outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' <<< "$report" 2>/dev/null); then
-    echo "lint4: no report from $url/$endpoint: $(head -c 300 <<< "$report")"
+  code=$(curl -sS --compressed --max-time 60 -H "content-type: $type" --data-binary @"$work/request" \
+    -o "$work/report" -w '%{http_code}' "$url/$endpoint" 2> "$work/curl")
+  report=$(cat "$work/report" 2> /dev/null)
+  if [ "$code" != 200 ] || ! outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' <<< "$report" 2>/dev/null); then
+    echo "lint4: no report from $url/$endpoint: HTTP $code $(head -c 300 <<< "$report") $(head -c 300 "$work/curl")"
     status=1
     continue
   fi

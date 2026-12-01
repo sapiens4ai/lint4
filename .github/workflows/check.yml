@@ -31,15 +31,16 @@ jobs:
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(for b in origin/dev origin/main "$MAIN"; do
             m=$(git merge-base "$b" HEAD 2>/dev/null) && echo "$(git rev-list --count "$m"..HEAD) $m" || true; done | sort -n | head -1 | cut -d' ' -f2)
           [ -n "$BASE" ] || { echo "::error title=lint4::no base commit to diff HEAD against"; exit 1; }
-          git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --unified=100000 "$BASE" HEAD > change.diff
-          [ -s change.diff ] || { echo "Nothing changed"; exit 0; }
+          git -c core.quotePath=false diff --no-color --text --no-ext-diff --no-textconv --no-renames --unified=100000 "$BASE" HEAD \
+            -- '*.hs' '*.purs' '*.lean' '*.js' > change.diff
+          [ -s change.diff ] || { echo "No .hs, .purs, .lean or .js change"; exit 0; }
           specs=$(git ls-tree -r --name-only HEAD | sed -nE 's/.*\.(hs|purs|lean|js)$/*.\1/p' | sort -u)
           endpoint=diff
           type=text/plain
           cp change.diff request
           if [ -n "$specs" ]; then
             set -f
-            git --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip HEAD -- $specs | base64 -w 0 > archive.b64 ||
+            git -c core.attributesFile=/dev/null -c core.autocrlf=false --attr-source="$(git hash-object -t tree /dev/null)" archive --worktree-attributes --format=zip HEAD -- $specs | base64 -w 0 > archive.b64 ||
               { echo "::error title=lint4::git archive failed; lint4 needs git 2.40 or newer"; exit 1; }
             set +f
             jq -n --rawfile archive archive.b64 --rawfile diff change.diff '{archive: $archive, diff: $diff}' > scoped.json
@@ -53,7 +54,7 @@ jobs:
           fi
           status=$(curl -sS --compressed --retry 2 --retry-all-errors --max-time 120 -H "content-type: $type" \
             --data-binary @request -o report.json -w '%{http_code}' "$URL/$endpoint" || true)
-          outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' report.json 2> /dev/null) || {
+          [ "$status" = 200 ] && outcome=$(jq -er '.outcome | select(. == "passed" or . == "blocked" or . == "incomplete")' report.json 2> /dev/null) || {
             echo "::error title=lint4::no report from /$endpoint: HTTP $status $(head -c 500 report.json 2> /dev/null | tr '\n' ' ')"; exit 1; }
           jq -r 'def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
             def property: data | gsub(":"; "%3A") | gsub(","; "%2C");

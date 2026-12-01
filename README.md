@@ -11,10 +11,10 @@ lake build        # → .lake/build/bin/linter
 
 ## Use
 
-`LINT4_URL` is the team service; ask the maintainers for it.
+The hook and CI call the team service `https://dev.sapiens4.ai/lint4` unless `LINT4_URL` (hook) or `url` (CI) is set.
 
 - CI: `uses: sapiens4ai/lint4/.github/workflows/check.yml@main` annotates a pull request.
-- Push: install the hook (git 2.40+, `curl`, `jq`); it stops a push that is not `passed`.
+- Push: install the hook (git 2.40+, `curl`, `jq`, `base64`); it stops a push that is not `passed`.
 
 ```sh
 curl -sSfL https://raw.githubusercontent.com/sapiens4ai/lint4/main/hooks/pre-push -o .git/hooks/pre-push && chmod +x .git/hooks/pre-push
@@ -23,12 +23,12 @@ curl -sSfL https://raw.githubusercontent.com/sapiens4ai/lint4/main/hooks/pre-pus
 | Endpoint | Body | Checks |
 | --- | --- | --- |
 | `/scoped` | JSON `{archive: base64 zip, diff}` | whole project, reports added lines |
-| `/diff` | `git diff --unified=100000` | changed files only |
+| `/diff` | `git diff --unified=100000` | changed files only: no cross-module rules, every time primitive is a no-go |
 | `/full` | zip of the source | everything |
 
 The report lists findings (`no-go`, `warning`, `could-be-better`), each with `why` and
 `fix`, files left `skipped` with a reason, and an `outcome`: `blocked` on any no-go,
-`incomplete` when a file could not be checked, else `passed`.
+`incomplete` when a file could not be checked, else `passed`. Bad input gets HTTP 400.
 
 ## Rules
 
@@ -39,11 +39,11 @@ The report lists findings (`no-go`, `warning`, `could-be-better`), each with `wh
 - Diff and scoped checks report added lines only, so legacy code stays quiet.
 - Generated, vendored and minified files are skipped and listed; changing one makes
   the check `incomplete`.
-- The hook and CI fail closed: no report means no push.
+- The hook and CI fail closed: no report means no push. Over 5.5 MB they fall back to `/diff`.
 - Tokens carry no scope: a timer hidden in a helper counts once, and JavaScript
   `.catch(() => {})` is not checked.
 
-Exit codes: `0` passed, `1` blocked, `2` incomplete or rejected input.
+Exit codes: `0` passed, `1` blocked, `2` incomplete or rejected input, `64` usage.
 
 ## Develop
 
@@ -55,4 +55,5 @@ and bad and good examples; `selftest` runs every example through the real pipeli
 .lake/build/bin/linter selftest && tests/run.sh
 ```
 
-Deploy: `sam build --template service/template.yaml && sam deploy --guided`.
+Deploy: `sam build --template service/template.yaml && sam deploy --guided`; the proxy in front must send
+`x-lint4-origin` equal to the `OriginSecret` parameter.
