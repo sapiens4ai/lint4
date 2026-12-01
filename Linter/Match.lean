@@ -264,8 +264,10 @@ def earlier (a b : String × Hit) : Bool := a.1 < b.1 || (a.1 == b.1 && precedes
 
 def relatedLimit : Nat := 10
 
+def samePlace (a b : String × Hit) : Bool := a.1 == b.1 && a.2.start == b.2.start
+
 def crowded (found : List (String × Hit)) : List (String × Hit) :=
-  match (found.toArray.qsort earlier).toList with
+  match (((found.toArray.qsort earlier).toList.splitBy samePlace).filterMap List.head?) with
   | [] | [_] => []
   | sorted => sorted.zipIdx.map fun ((path, site), index) =>
     (path, { site with related := ((sorted.eraseIdx index).take relatedLimit).map fun (other, hit) => ⟨other, hit.start.line⟩ })

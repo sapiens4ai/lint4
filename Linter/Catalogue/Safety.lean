@@ -12,17 +12,16 @@ def segments (words : List String) : Piece :=
 
 def keywords : List String := ["of", "then", "else", "in", "where", "let", "do", "if", "case", "data", "type", "module", "import"]
 
-def operand : List TokenShape :=
-  [keywords.foldl (fun shape word => .except shape (.word .identifier word)) (.kind .identifier), .kind .text, .kind .number]
+def plainName : TokenShape := keywords.foldl (fun shape word => .except shape (.word .identifier word)) (.kind .identifier)
 
 def argument : Piece :=
-  .anyOf (operand ++ [.word .symbol "$", .word .symbol "(", .word .symbol "["])
+  .anyOf [plainName, .kind .text, .kind .number, .word .symbol "$", .word .symbol "(", .word .symbol "["]
 
 def applied : List Piece := [.sameLine, argument]
 
-def binaryCall (name : String) : List Matcher :=
-  [.tokens [.haskell] .code ([segments [name], .sameLine, .anyOf operand] ++ applied),
-   .tokens [.haskell] .code ([segments [name], .sameLine, .skipBalanced] ++ applied)]
+def timeoutCall : List Matcher :=
+  [.tokens [.haskell] .code [segments ["timeout"], .anyOf [.kind .number, .word .symbol "("]],
+   .tokens [.haskell] .code ([segments ["timeout"], .sameLine, .exact plainName] ++ applied)]
 
 def haskellClock : String := "module Clock where\nimport Control.Concurrent (threadDelay)\ntick = threadDelay 1000\n"
 
@@ -32,17 +31,19 @@ def timer : Rule where
   fix := "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"
   checks := [
     { detector := .fixed .noGo (.once
-        (.tokens [.haskell] .code [segments ["threadDelay", "registerDelay", "registerTimeout"]] :: binaryCall "timeout"))
+        (.tokens [.haskell] .code [segments ["threadDelay", "registerDelay", "registerTimeout"]] :: timeoutCall))
       examples := [{ bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Retry.hs", "retry = registerDelay 1000 >>= wait\n"⟩],
                      good := [⟨"Clock.hs", haskellClock⟩,
                        ⟨"Worker.hs", "import System.Timeout (timeout)\ndata Config = Config { timeout :: Int }\nlimit c = timeout c\n" ++
                        "hint = \"timeout 5 threadDelay\"\nretry clock = Clock.after clock (Clock.seconds 1) attempt\n"⟩] },
                    { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Lookup.hs", "find = timeout nativeLookupTimeoutMicros (lookupDevice name)\n"⟩],
                      good := [⟨"Clock.hs", haskellClock⟩, ⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩,
-                              ⟨"Pulse.purs", "module Pulse where\nforeign import every :: Int -> Effect Unit -> Effect Unit\n"⟩,
-                              ⟨"Pulse.js", "export const every = (ms) => (f) => () => setInterval(f, ms);\n"⟩] },
+                              ⟨"Pulse.purs", "module Pulse where\nforeign import pulse :: Effect Unit -> Effect Unit\n"⟩,
+                              ⟨"Pulse.js", "export const pulse = (f) => () => setInterval(f, 1000);\n"⟩] },
                    { bad := [⟨"Fetch.hs", "main = timeout 5000000 (fetch url)\n"⟩, ⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\n"⟩],
-                     good := [⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\nlimit = timeout (settings env)\n"⟩] },
+                     good := [⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\ndata Config = Config { timeout :: Int }\n"⟩] },
+                   { bad := [⟨"Limit.hs", "withLimit = timeout 5000000\n"⟩, ⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩],
+                     good := [⟨"Wrapped.hs", "fetchAll = timeout 5000000\n  (fetch url)\n"⟩] },
                    { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩],
                      good := [⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩] }] },
     { detector := .fixed .noGo (.once [
