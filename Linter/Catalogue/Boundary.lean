@@ -17,11 +17,8 @@ def ffi : Rule where
                      good := [⟨"src/Clock.purs", "module Clock where\nforeign import now :: Effect Number\nforeign import data Handle :: Type\n"⟩,
                               ⟨"src/Clock.js", "export const now = () => Date.now();\n"⟩,
                               ⟨"src/Types.purs", "module Types where\nforeign import data Handle :: Type\n"⟩] },
-                   { bad := [⟨"src/Stray.js", "export const stray = 1;\n"⟩,
-                             ⟨"src/index.html", "<script src=\"https://cdn.invalid/src/Stray.js\"></script>\n"⟩],
-                     good := [⟨"src/Pair.purs", "module Pair where\nforeign import pair :: Int\n"⟩, ⟨"src/Pair.js", "export const pair = 1;\n"⟩,
-                              ⟨"shell/host.html", "<body>\n<SCRIPT type=\"module\"\n  src='/host.js?v=2'></SCRIPT>\n</body>\n"⟩,
-                              ⟨"shell/host.js", "window.host = 1;\n"⟩] }] }]
+                   { bad := [⟨"src/Stray.js", "export const stray = 1;\n"⟩],
+                     good := [⟨"src/Pair.purs", "module Pair where\nforeign import pair :: Int\n"⟩, ⟨"src/Pair.js", "export const pair = 1;\n"⟩] }] }]
 
 def importing (language : Language) (fragment : String) : Matcher :=
   .tokens [language] .anywhere [.lineStart (.word .identifier "import"), .gap 1, .exact (.containing .identifier fragment)]

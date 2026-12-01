@@ -49,9 +49,7 @@ curl -sSfL https://raw.githubusercontent.com/sapiens4ai/lint4/main/hooks/pre-pus
 ## How it works
 
 `Intake` unpacks the zip or rebuilds changed files from the diff and keeps
-`.hs`, `.purs`, `.lean` and FFI `.js`. A `.js` file without a `.purs` module is
-an orphan FFI module unless an `.html` file of the project loads it with
-`<script src>`: then it is a page script and is not checked. A hand-written lexer per language turns
+`.hs`, `.purs`, `.lean` and FFI `.js`. A hand-written lexer per language turns
 each file into tokens, so a word inside a string or comment never matches code.
 `Match` runs the token patterns and metrics of every rule in `Linter/Catalogue/`,
 and `Verdict` builds the report. Submitted code is never compiled: it often

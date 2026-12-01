@@ -10,7 +10,6 @@ open Linter System
 structure Foreign where
   script : String
   host : String
-  page : String
   language : Language
 
 inductive Marker where
@@ -67,43 +66,13 @@ def relative (root path : FilePath) : String :=
 
 def sibling (path extension : String) : String := ((System.FilePath.mk path).withExtension extension).toString
 
-def kindOf (foreign : Foreign) (hosted : String → Bool) (loaded : String → Bool) (path : String) : Option Kind :=
+def kindOf (foreign : Foreign) (hosted : String → Bool) (path : String) : Option Kind :=
   match (System.FilePath.mk path).extension with
   | some extension =>
-    if extension != foreign.script then (Language.ofExtension extension).map .source
-    else if hosted (sibling path foreign.host) then some (.source foreign.language)
-    else if loaded path then none
-    else some .orphan
+    if extension == foreign.script then
+      if hosted (sibling path foreign.host) then some (.source foreign.language) else some .orphan
+    else (Language.ofExtension extension).map .source
   | none => none
-
-def lowered (text : String) : String := String.ofList (text.toList.map Char.toLower)
-
-def attributeValue (value : String) : String :=
-  match value.toList with
-  | quote :: rest => if quote == '"' || quote == '\'' then String.ofList (rest.takeWhile (· != quote)) else value
-  | [] => value
-
-def scriptSource (setting : String) : Option String :=
-  if (lowered setting).startsWith "src=" then some (attributeValue (String.ofList (setting.toList.drop 4))) else none
-
-def scriptSources (html : String) : List String :=
-  (html.splitOn "<").drop 1 |>.flatMap fun piece =>
-    let tag := piece.toList.takeWhile (· != '>') |>.map fun c => if c.isWhitespace then ' ' else c
-    match (String.ofList tag).splitOn " " with
-    | name :: attributes => if lowered name == "script" then attributes.filterMap scriptSource else []
-    | [] => []
-
-def servedPath (address : String) : Option String :=
-  let path := ((address.splitOn "?").headD "").splitOn "#" |>.headD ""
-  let segments := (path.splitOn "/").filter fun segment => !segment.isEmpty && segment != "." && segment != ".."
-  if (address.splitOn "//").length > 1 || segments.isEmpty then none else some ("/".intercalate segments)
-
-def pageScripts (foreign : Foreign) (pages : List SourceFile) : List String :=
-  pages.flatMap fun page =>
-    if (System.FilePath.mk page.path).extension == some foreign.page then (scriptSources page.code).filterMap servedPath else []
-
-def loadedBy (scripts : List String) (path : String) : Bool :=
-  scripts.any fun script => path == script || path.endsWith ("/" ++ script)
 
 def kindLanguage : Kind → Language
   | .source language => language
@@ -130,8 +99,7 @@ def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
 
 def discover (policy : Policy) (files : List SourceFile) : Codebase :=
   let paths := files.map (·.path)
-  let loaded := loadedBy (pageScripts policy.foreign files)
-  ⟨files.filterMap fun file => (kindOf policy.foreign paths.contains loaded file.path).map (place policy · file), pairedHosts policy.foreign paths⟩
+  ⟨files.filterMap fun file => (kindOf policy.foreign paths.contains file.path).map (place policy · file), pairedHosts policy.foreign paths⟩
 
 def decoded (bytes : ByteArray) : Except String String :=
   match String.fromUTF8? bytes with
@@ -143,20 +111,15 @@ def readSource (root path : FilePath) : IO (Except String String) := do
   | .ok bytes => pure (decoded bytes)
   | .error problem => pure (.error ((toString problem).replace (root.toString ++ "/") ""))
 
-def found (policy : Policy) (root : FilePath) (names : List String) (loaded : String → Bool) (path : FilePath) :
-    IO (List Discovered) := do
+def found (policy : Policy) (root : FilePath) (names : List String) (path : FilePath) : IO (List Discovered) := do
   let name := relative root path
-  match kindOf policy.foreign names.contains loaded name with
+  match kindOf policy.foreign names.contains name with
   | none => pure []
   | some kind =>
     match ← readSource root path, kind with
     | .ok code, _ => pure [place policy kind ⟨name, code⟩]
     | .error message, .source language => pure [.unreadable language ⟨name, message⟩]
     | .error _, .orphan => pure [.orphan name]
-
-def pagesIn (foreign : Foreign) (root : FilePath) (paths : List FilePath) : IO (List SourceFile) :=
-  (paths.filter (·.extension == some foreign.page)).filterMapM fun path => do
-    pure ((← readSource root path).toOption.map (SourceFile.mk (relative root path)))
 
 def vendoredPath (policy : Policy) (path : String) : Bool :=
   (System.FilePath.mk path).components.head?.any policy.vendored.contains
@@ -170,8 +133,7 @@ def collect (policy : Policy) (root : FilePath) : IO Codebase := do
     if (← path.symlinkMetadata).type != .symlink then plain := path :: plain
   let names := plain.reverse.map (relative root ·)
   let vendored := (names.filter (vendoredPath policy)).map fun name => Discovered.skipped ⟨name, .vendored⟩
-  let loaded := loadedBy (pageScripts policy.foreign (← pagesIn policy.foreign root plain))
-  let discovered ← plain.reverse.flatMapM (found policy root names loaded)
+  let discovered ← plain.reverse.flatMapM (found policy root names)
   pure ⟨vendored ++ discovered, pairedHosts policy.foreign names⟩
 
 def changesIn (text : String) : Except IntakeError (List Changed) := do
@@ -190,7 +152,7 @@ def addedLines (changes : List Changed) : List AddedLines :=
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
   let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
   let found := sources.filterMap fun source =>
-    (kindOf policy.foreign (fun _ => true) (fun _ => false) source.path).map fun kind =>
+    (kindOf policy.foreign (fun _ => true) source.path).map fun kind =>
       if vendoredPath policy source.path then .skipped ⟨source.path, .vendored⟩ else place policy kind source
   .diff found (addedLines changes)
 
