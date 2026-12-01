@@ -1,6 +1,5 @@
-{"mode": "scoped", "outcome": "blocked", "checked": {"haskell": 2, "purescript": 1, "javascript": 0, "lean": 0},
+{"mode": "scoped", "outcome": "blocked", "checked": {"haskell": 2, "purescript": 0, "javascript": 0, "lean": 0},
  "findings": [
-  {"rule": "boundary/ffi", "severity": "warning", "path": "src/Bridge.purs", "line": 3, "column": 1, "span": {"first": 3, "last": 3}, "snippet": "foreign import open"},
   {"rule": "safety/timer", "severity": "no-go", "path": "src/Store.hs", "line": 9, "column": 17, "span": {"first": 9, "last": 9}, "snippet": "threadDelay — also at src/Clock.hs:6"}
  ],
  "errors": [],

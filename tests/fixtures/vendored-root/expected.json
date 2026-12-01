@@ -1,0 +1,8 @@
+{"mode": "full", "outcome": "blocked", "checked": {"haskell": 1, "purescript": 0, "javascript": 0, "lean": 0},
+ "findings": [
+  {"rule": "safety/escape-hatch", "severity": "no-go", "path": "src/output/View.hs", "line": 3, "column": 9, "span": {"first": 3, "last": 3}, "snippet": "head"}
+ ],
+ "errors": [],
+ "skipped": [
+  {"path": "output", "reason": "vendored"}
+ ]}

@@ -1,12 +1,3 @@
-diff --git a/src/Bridge.purs b/src/Bridge.purs
-new file mode 100644
-index 0000000..16d4a75
---- /dev/null
-+++ b/src/Bridge.purs
-@@ -0,0 +1,3 @@
-+module Bridge where
-+
-+foreign import open :: Effect Unit
 diff --git a/src/Store.hs b/src/Store.hs
 index 2d323a3..6edd06e 100644
 --- a/src/Store.hs

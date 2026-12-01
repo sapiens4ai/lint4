@@ -1,4 +1,4 @@
-{"mode": "full", "outcome": "blocked", "checked": {"haskell": 7, "purescript": 3, "javascript": 2, "lean": 0},
+{"mode": "full", "outcome": "blocked", "checked": {"haskell": 5, "purescript": 2, "javascript": 1, "lean": 0},
  "findings": [
   {"rule": "style/constant", "severity": "could-be-better", "path": "src/Api.hs", "line": 3, "column": 9, "span": {"first": 3, "last": 3}, "snippet": "4096 appears in 3 modules"},
   {"rule": "style/long-line", "severity": "warning", "path": "src/Banner.hs", "line": 3, "column": 1, "span": {"first": 3, "last": 3}, "snippet": "b = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."},
@@ -7,11 +7,8 @@
   {"rule": "style/constant", "severity": "could-be-better", "path": "src/Cache.hs", "line": 3, "column": 12, "span": {"first": 3, "last": 3}, "snippet": "4096 appears in 3 modules"},
   {"rule": "style/constant", "severity": "could-be-better", "path": "src/Clock.purs", "line": 3, "column": 10, "span": {"first": 3, "last": 3}, "snippet": "4096 appears in 3 modules"},
   {"rule": "boundary/ffi", "severity": "warning", "path": "src/Clock.purs", "line": 5, "column": 1, "span": {"first": 5, "last": 5}, "snippet": "foreign import now"},
-  {"rule": "safety/escape-hatch", "severity": "no-go", "path": "src/Note.hs", "line": 4, "column": 9, "span": {"first": 4, "last": 4}, "snippet": "head"},
-  {"rule": "style/long-line", "severity": "no-go", "path": "src/Pack.js", "line": 1, "column": 1, "span": {"first": 1, "last": 1}, "snippet": "export const pad = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."},
   {"rule": "boundary/ffi", "severity": "warning", "path": "src/Stray.js", "line": 1, "column": 1, "span": {"first": 1, "last": 1}, "snippet": "src/Stray.js"},
-  {"rule": "boundary/hardcoded-endpoint", "severity": "no-go", "path": "src/Telemetry.hs", "line": 2, "column": 12, "span": {"first": 2, "last": 2}, "snippet": "\"https://telemetry.sapiens4.ai\""},
-  {"rule": "safety/escape-hatch", "severity": "no-go", "path": "src/output/View.hs", "line": 3, "column": 9, "span": {"first": 3, "last": 3}, "snippet": "head"}
+  {"rule": "boundary/hardcoded-endpoint", "severity": "no-go", "path": "src/Telemetry.hs", "line": 2, "column": 12, "span": {"first": 2, "last": 2}, "snippet": "\"https://telemetry.sapiens4.ai\""}
  ],
  "errors": [
   {"path": "src/Latin.hs", "message": "file is not valid UTF-8 text"},
@@ -19,7 +16,6 @@
  ],
  "skipped": [
   {"path": "node_modules", "reason": "vendored"},
-  {"path": "output", "reason": "vendored"},
   {"path": "src/Bundle.js", "reason": "minified"},
   {"path": "src/Wire.hs", "reason": "generated"}
  ]}
