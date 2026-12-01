@@ -213,10 +213,19 @@ def firstOfEach (tokens : List Token) : List Token :=
     if seen.contains token.text then (kept, seen) else (token :: kept, seen.insert token.text)
   kept.reverse
 
-def repeated (minModules minLength : Nat) (ignored : List String) (files : List LexedFile) : List (String × Hit) :=
-  let found := files.map fun file =>
-    (pathOf file, (code file.tokens).filter fun token =>
-      token.kind == .number && token.text.length ≥ minLength && !ignored.contains token.text)
+def converts (conversion : Conversion) (token : Token) (neighbours : Option Token × Option Token) : Bool :=
+  conversion.factors.contains token.text && [neighbours.1, neighbours.2].any (·.any fun near => conversion.operators.any (fits · near))
+
+def magic (minLength : Nat) (ignored : List String) (token : Token) : Bool :=
+  token.kind == .number && token.text.length ≥ minLength && !ignored.contains token.text
+
+def literals (minLength : Nat) (ignored : List String) (conversion : Conversion) (tokens : List Token) : List Token :=
+  let neighbours := (none :: tokens.map some).zip ((tokens.drop 1).map some ++ [none])
+  (tokens.zip neighbours).filterMap fun (token, around) =>
+    if magic minLength ignored token then (if converts conversion token around then none else some token) else none
+
+def repeated (minModules minLength : Nat) (ignored : List String) (conversion : Conversion) (files : List LexedFile) : List (String × Hit) :=
+  let found := files.map fun file => (pathOf file, literals minLength ignored conversion (code file.tokens))
   let places := owners (found.flatMap fun (path, tokens) => tokens.map fun token => (token.text, path))
   found.flatMap fun (path, tokens) =>
     (firstOfEach tokens).filterMap fun token =>
@@ -277,7 +286,8 @@ def matcherHits (mode : Mode) (codebase : Codebase) : Matcher → List LexedFile
   | .tokens languages region pieces, files => eachFile languages files fun file => tokenHits region pieces file.tokens
   | .lineDensity languages shapes atLeast, files => eachFile languages files (denseLines shapes atLeast)
   | .declarationTokens languages limit, files => eachFile languages files (largeDeclarations limit)
-  | .repeatedLiteral languages minModules minLength ignored, files => repeated minModules minLength ignored (within languages files)
+  | .repeatedLiteral languages minModules minLength ignored conversion, files =>
+    repeated minModules minLength ignored conversion (within languages files)
   | .duplicateBody languages minTokens ignored, files => duplicates minTokens ignored (within languages files)
   | .ffiPairing foreign exempt, files => unpaired foreign exempt codebase files
   | .once sites, files => onceIn mode (sites.flatMap (matcherHits mode codebase · files))

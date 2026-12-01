@@ -94,6 +94,10 @@ inductive Region where
 
 def Region.code : Region := .outside (.word .identifier "import")
 
+structure Conversion where
+  factors : List String
+  operators : List TokenShape
+
 structure Tier where
   above : Nat
   severity : Severity
@@ -102,7 +106,7 @@ inductive Matcher where
   | tokens (languages : List Language) (region : Region) (pieces : List Piece)
   | lineDensity (languages : List Language) (shapes : List TokenShape) (atLeast : Nat)
   | declarationTokens (languages : List Language) (limit : Nat)
-  | repeatedLiteral (languages : List Language) (minModules : Nat) (minLength : Nat) (ignored : List String)
+  | repeatedLiteral (languages : List Language) (minModules : Nat) (minLength : Nat) (ignored : List String) (conversion : Conversion)
   | duplicateBody (languages : List Language) (minTokens : Nat) (ignored : List String)
   | ffiPairing (foreign : List Piece) (exempt : TokenShape)
   | once (sites : List Matcher)
