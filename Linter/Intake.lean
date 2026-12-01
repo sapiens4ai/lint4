@@ -121,12 +121,12 @@ def found (policy : Policy) (root : FilePath) (names : List String) (path : File
     | .error _, .orphan => pure [.orphan name]
 
 def vendoredPath (policy : Policy) (path : String) : Bool :=
-  (System.FilePath.mk path).components.any policy.vendored.contains
+  (System.FilePath.mk path).components.head?.any policy.vendored.contains
 
 def collect (policy : Policy) (root : FilePath) : IO Codebase := do
   let paths ← root.walkDir fun dir => do
     let link := (← dir.symlinkMetadata).type == .symlink
-    pure (!link && !(dir.fileName.any policy.vendored.contains))
+    pure (!link && !vendoredPath policy (relative root dir))
   let mut plain : List FilePath := []
   for path in paths do
     if (← path.symlinkMetadata).type != .symlink then plain := path :: plain
