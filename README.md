@@ -23,15 +23,17 @@ git archive --format=zip HEAD > src.zip && curl -sS --compressed --data-binary @
 
 The answer is one JSON report: findings rated `no-go`, `warning` or
 `could-be-better`, and an `outcome` of `blocked` (any no-go), `incomplete` (a
-file could not be checked) or `passed`. Diff mode reports only findings that
-touch added lines, so legacy code stays quiet. Diff mode sees only the changed
-files, so the one-clock rule cannot count there: every time primitive on an
-added line is a no-go. `skipped` lists each file or
-root directory left unchecked with its `reason`: `generated` (the opening
-comment says generated and do not edit), `vendored` (`node_modules`, `output`
-or another tool directory at the project root) or `minified` (a one-line
-JavaScript bundle without a `.purs` module); skipping alone does not change the
-outcome. Bad input gets HTTP 400 with the reason.
+file could not be checked) or `passed`. Diff and scoped modes report only
+findings that touch added lines, and errors and skips only for changed files, so
+legacy code stays quiet. Scoped mode runs every rule over the whole project, so
+the archive and the diff must come from the same commit. Diff mode sees only the
+changed files: rules that compare modules do not run there, and the one-clock
+rule cannot count, so every time primitive on an added line is a no-go.
+`skipped` lists each file or root directory left unchecked with its `reason`:
+`generated` (the opening comment says generated and do not edit), `vendored`
+(`node_modules`, `output` or another tool directory at the project root) or
+`minified` (a one-line JavaScript bundle without a `.purs` module); skipping
+alone does not change the outcome. Bad input gets HTTP 400 with the reason.
 
 To see findings in the terminal on every `git push` and stop a push that would
 be blocked, install the hook in a repository (needs `curl` and `jq`):
@@ -69,6 +71,7 @@ Requires [elan](https://github.com/leanprover/elan), `unzip`, `zip` and `jq`.
 ```sh
 lake build
 .lake/build/bin/linter check --diff change.diff
+.lake/build/bin/linter check --archive src.zip --diff change.diff
 .lake/build/bin/linter selftest
 tests/run.sh
 ```

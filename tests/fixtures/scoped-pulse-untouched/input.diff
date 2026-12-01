@@ -1,0 +1,14 @@
+diff --git a/src/Worker.hs b/src/Worker.hs
+index e4448b1..062180a 100644
+--- a/src/Worker.hs
++++ b/src/Worker.hs
+@@ -1,6 +1,9 @@
+ module Worker where
+ 
+ import Clock (tick)
+ 
+ run :: IO ()
+ run = tick 1000
++
++runTwice :: IO ()
++runTwice = run >> run

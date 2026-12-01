@@ -271,7 +271,7 @@ def crowded (found : List (String × Hit)) : List (String × Hit) :=
 
 def onceIn : Mode → List (String × Hit) → List (String × Hit)
   | .diff, found => found
-  | .full, found => crowded found
+  | .full, found | .scoped, found => crowded found
 
 def matcherHits (mode : Mode) (codebase : Codebase) : Matcher → List LexedFile → List (String × Hit)
   | .tokens languages region pieces, files => eachFile languages files fun file => tokenHits region pieces file.tokens
@@ -288,8 +288,7 @@ def fileScoped : Matcher → Bool
   | .once sites => (sites.map fileScoped).and
 
 def runsIn : Mode → Detector → Bool
-  | .full, .fixed _ _ => true
-  | .full, .lineLength _ _ => true
+  | .full, _ | .scoped, _ => true
   | .diff, .fixed _ matcher => fileScoped matcher
   | .diff, .lineLength _ _ => true
 

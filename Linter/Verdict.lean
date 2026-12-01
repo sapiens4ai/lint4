@@ -50,20 +50,24 @@ def skippedFile : Discovered → List Skipped
   | .skipped file => [file]
   | .checked _ | .unreadable _ _ | .orphan _ => []
 
-def assess (mode : Mode) (rules : List Rule) (codebase : Codebase) (keep : Finding → Bool) : Report :=
+def touchesPath (added : List AddedLines) (path : String) : Bool :=
+  added.any fun entry => entry.path == path || entry.path.startsWith (path ++ "/")
+
+def assess (mode : Mode) (rules : List Rule) (codebase : Codebase) (keep : Finding → Bool) (shown : String → Bool) : Report :=
   let results := (codebase.found.flatMap checkedFile).map lexed
   let readable := results.flatMap fun | .ok file => [file] | .error _ => []
   let findings := ((rules.flatMap (findingsIn mode codebase readable)).filter keep).toArray.qsort before |>.toList
   let failed := codebase.found.flatMap unreadable ++ results.flatMap fun | .ok _ => [] | .error problem => [problem]
-  let errors := (failed.toArray.qsort fun a b => a.path < b.path).toList
+  let errors := ((failed.filter (shown ·.path)).toArray.qsort fun a b => a.path < b.path).toList
   let languages := codebase.found.flatMap counted
   let checked := Language.all.map fun language => (language, (languages.filter (· == language)).length)
-  let skipped := ((codebase.found.flatMap skippedFile).toArray.qsort fun a b => a.path < b.path).toList
+  let skipped := (((codebase.found.flatMap skippedFile).filter (shown ·.path)).toArray.qsort fun a b => a.path < b.path).toList
   { mode, outcome := outcome findings errors, checked, findings, errors, skipped }
 
 def report (rules : List Rule) : Submission → Report
-  | .full codebase => assess .full rules codebase fun _ => true
-  | .diff found added => assess .diff rules ⟨found, []⟩ (touches added)
+  | .full codebase => assess .full rules codebase (fun _ => true) fun _ => true
+  | .diff found added => assess .diff rules ⟨found, []⟩ (touches added) (touchesPath added)
+  | .scoped codebase added => assess .scoped rules codebase (touches added) (touchesPath added)
 
 def findingJson (finding : Finding) : Json :=
   Json.mkObj [

@@ -3,7 +3,7 @@ import Linter.Verdict
 
 open Linter
 
-def usage : String := "usage: linter check --archive FILE.zip | linter check --diff FILE|- | linter selftest"
+def usage : String := "usage: linter check --archive FILE.zip | linter check --diff FILE|- | linter check --archive FILE.zip --diff FILE|- | linter selftest"
 
 def flagged (rule : Rule) (files : List SourceFile) : Nat :=
   ((Verdict.report [rule] (.full (Intake.discover Catalogue.discovery files))).findings.filter (·.rule == rule.id)).length
@@ -29,10 +29,14 @@ def check (input : Intake.Input) : IO UInt32 := do
     IO.println (Verdict.toJson report).compress
     pure report.outcome.exitCode
 
+def diffSource : String → Intake.DiffSource
+  | "-" => .stdin
+  | path => .file path
+
 def main : List String → IO UInt32
   | ["check", "--archive", archive] => check (.archive archive)
-  | ["check", "--diff", "-"] => check (.diff .stdin)
-  | ["check", "--diff", path] => check (.diff (.file path))
+  | ["check", "--diff", diff] => check (.diff (diffSource diff))
+  | ["check", "--archive", archive, "--diff", diff] => check (.scoped archive (diffSource diff))
   | ["selftest"] => selftest
   | _ => do
     IO.eprintln usage

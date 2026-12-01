@@ -12,13 +12,14 @@ lint() {
     *.diff) "$bin" check --diff "$1" ;;
     *.zip) "$bin" check --archive "$1" ;;
     *.sh) mkdir "$work/build" && (cd "$work/build" && bash "$1" "$work/input.zip") && "$bin" check --archive "$work/input.zip" ;;
-    *) (cd "$1" && zip -qr "$work/input.zip" .) && "$bin" check --archive "$work/input.zip" ;;
+    *) (cd "$1" && zip -qr "$work/input.zip" .) && "$bin" check --archive "$work/input.zip" "${@:2}" ;;
   esac > "$work/stdout" 2> "$work/stderr"
 }
 
 for case in "$root"/tests/fixtures/*/; do
   name=$(basename "$case")
-  if [ -f "$case/input.diff" ]; then lint "$case/input.diff"
+  if [ -d "$case/files" ] && [ -f "$case/input.diff" ]; then lint "$case/files" --diff "$case/input.diff"
+  elif [ -f "$case/input.diff" ]; then lint "$case/input.diff"
   elif [ -f "$case/input.zip" ]; then lint "$case/input.zip"
   else lint "$case/files"; fi
   code=$?

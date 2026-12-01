@@ -168,13 +168,15 @@ structure Codebase where
 inductive Submission where
   | full (codebase : Codebase)
   | diff (found : List Discovered) (added : List AddedLines)
+  | scoped (codebase : Codebase) (added : List AddedLines)
 
 inductive Mode where
-  | full | diff
+  | full | diff | scoped
 
 def Mode.word : Mode → String
   | .full => "full"
   | .diff => "diff"
+  | .scoped => "scoped"
 
 structure Span where
   first : Nat

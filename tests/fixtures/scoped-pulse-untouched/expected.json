@@ -1,0 +1,4 @@
+{"mode": "scoped", "outcome": "passed", "checked": {"haskell": 4, "purescript": 0, "javascript": 0, "lean": 0},
+ "findings": [],
+ "errors": [],
+ "skipped": []}

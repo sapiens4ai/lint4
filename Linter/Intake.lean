@@ -33,6 +33,7 @@ inductive DiffSource where
 inductive Input where
   | archive (path : FilePath)
   | diff (source : DiffSource)
+  | scoped (archive : FilePath) (diff : DiffSource)
 
 inductive IntakeError where
   | unpack (archive : FilePath) (detail : String)
@@ -142,15 +143,18 @@ def changesIn (text : String) : Except IntakeError (List Changed) := do
   else if (text.splitOn "\x1b[").length > 1 then throw .coloured
   else throw .unchanged
 
+def edited (changes : List Changed) : List (String × Changed) :=
+  changes.filterMap fun changed => changed.path.bind fun path => if changed.hunks == 0 then none else some (path, changed)
+
+def addedLines (changes : List Changed) : List AddedLines :=
+  (edited changes).map fun (path, changed) => ⟨path, changed.added.toList⟩
+
 def rebuild (policy : Policy) (changes : List Changed) : Submission :=
-  let sources := changes.filterMap fun changed =>
-    changed.path.bind fun path =>
-      if changed.hunks == 0 then none
-      else some (SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n"))), changed.added.toList)
-  let found := sources.filterMap fun (source, _) =>
+  let sources := (edited changes).map fun (path, changed) => SourceFile.mk path (String.join (changed.lines.toList.map (· ++ "\n")))
+  let found := sources.filterMap fun source =>
     (kindOf policy.foreign (fun _ => true) source.path).map fun kind =>
       if vendoredPath policy source.path then .skipped ⟨source.path, .vendored⟩ else place policy kind source
-  .diff found (sources.map fun (source, lines) => AddedLines.mk source.path lines)
+  .diff found (addedLines changes)
 
 def diffText : DiffSource → IO String
   | .stdin => do (← IO.getStdin).readToEnd
@@ -181,30 +185,35 @@ def measured (root : FilePath) : Nat → List FilePath → List Entry → IO (Li
     | .dir => measured root fuel ((← path.readDir).toList.map (·.path) ++ pending) (listed 0)
     | .file | .symlink | .other => measured root fuel pending (listed metadata.byteSize.toNat)
 
-def extracted (policy : Policy) (archive dir : FilePath) : IO (Except IntakeError Submission) := do
+def extracted (policy : Policy) (archive dir : FilePath) : IO (Except IntakeError Codebase) := do
   let out ← IO.Process.output { cmd := "unzip", args := #["-qq", archive.toString, "-d", dir.toString] }
   let root ← IO.FS.realPath dir
   if let some problem := excess policy.limits ((← measured root (policy.limits.entries + 2) [root] []).reverse) then
     return .error (.oversized problem)
   if out.exitCode != 0 then return .error (.unpack archive out.stderr.trimAscii.toString)
   let codebase ← collect policy root
-  return if codebase.found.any isChecked then .ok (.full codebase) else .error .nothing
+  return if codebase.found.any isChecked then .ok codebase else .error .nothing
 
-def unpacked (policy : Policy) (archive : FilePath) : IO (Except IntakeError Submission) := do
+def unpacked (policy : Policy) (archive : FilePath) : IO (Except IntakeError Codebase) := do
   let listing ← IO.Process.output { cmd := "unzip", args := #["-Z", "-s", archive.toString] }
   if listing.exitCode > 1 then return .error (.unpack archive (listing.stderr ++ listing.stdout).trimAscii.toString)
   match admitted policy.limits (entries listing.stdout) with
   | .error problem => pure (.error problem)
   | .ok () => IO.FS.withTempDir (extracted policy archive)
 
+def project (policy : Policy) (archive : FilePath) : ExceptT IntakeError IO Codebase := ExceptT.mk do
+  match ← (unpacked policy archive).toBaseIO with
+  | .ok result => pure result
+  | .error problem => pure (.error (.unpack archive (toString problem)))
+
+def changesOf (source : DiffSource) : ExceptT IntakeError IO (List Changed) := ExceptT.mk do
+  match ← (diffText source).toBaseIO with
+  | .ok text => pure (changesIn text)
+  | .error problem => pure (.error (.unreadable (sourceName source) (toString problem)))
+
 def read (policy : Policy) : Input → IO (Except IntakeError Submission)
-  | .archive archive => do
-    match ← (unpacked policy archive).toBaseIO with
-    | .ok result => pure result
-    | .error problem => pure (.error (.unpack archive (toString problem)))
-  | .diff source => do
-    match ← (diffText source).toBaseIO with
-    | .ok text => pure ((changesIn text).map (rebuild policy))
-    | .error problem => pure (.error (.unreadable (sourceName source) (toString problem)))
+  | .archive archive => (Submission.full <$> project policy archive).run
+  | .diff source => (rebuild policy <$> changesOf source).run
+  | .scoped archive source => (Submission.scoped <$> project policy archive <*> (addedLines <$> changesOf source)).run
 
 end Linter.Intake
