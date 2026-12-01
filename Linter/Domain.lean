@@ -135,6 +135,7 @@ structure Rule where
 structure CheckedFile where
   language : Language
   source : SourceFile
+  tokens : List Token
 
 structure AddedLines where
   path : String

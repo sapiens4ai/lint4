@@ -4,5 +4,6 @@
  ],
  "errors": [],
  "skipped": [
+  {"path": "src/Proto.hs", "reason": "generated"},
   {"path": "src/Wire.hs", "reason": "generated"}
  ]}

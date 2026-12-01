@@ -78,20 +78,25 @@ def kindLanguage : Kind → Language
   | .source language => language
   | .orphan => .javascript
 
-def marks (kind : Kind) (code : String) : Marker → Bool
+def marks (kind : Kind) (code : String) (lexed : Except LexError (Array Token)) : Marker → Bool
   | .header phrases =>
-    (lexFile (kindLanguage kind) code).toOption.any fun tokens =>
-      let head := String.join ((tokens.takeWhile (·.kind == .comment)).toList.map (·.text))
+    lexed.toOption.any fun tokens =>
+      let head := String.join ((tokens.toList.takeWhile (·.kind matches .comment | .pragma)).filter (·.kind == .comment) |>.map (·.text))
       phrases.all fun options => options.any fun phrase => (head.splitOn phrase).length > 1
   | .minified maxLines longest =>
     let lines := (code.trimAsciiEnd.toString.splitOn "\n")
     kind matches .orphan && lines.length ≤ maxLines && lines.any (·.length ≥ longest)
 
+def lexError (path : String) (problem : LexError) : FileError :=
+  ⟨path, s!"{problem.position.line}:{problem.position.column}: {problem.message}"⟩
+
 def place (policy : Policy) (kind : Kind) (source : SourceFile) : Discovered :=
-  match policy.generated.find? (marks kind source.code), kind with
-  | some marker, _ => .skipped ⟨source.path, marker.reason⟩
-  | none, .source language => .checked ⟨language, source⟩
-  | none, .orphan => .orphan source.path
+  let lexed := lexFile (kindLanguage kind) source.code
+  match policy.generated.find? (marks kind source.code lexed), kind, lexed with
+  | some marker, _, _ => .skipped ⟨source.path, marker.reason⟩
+  | none, .source language, .ok tokens => .checked ⟨language, source, tokens.toList⟩
+  | none, .source language, .error problem => .unreadable language (lexError source.path problem)
+  | none, .orphan, _ => .orphan source.path
 
 def pairedHosts (foreign : Foreign) (paths : List String) : List String :=
   paths.filter fun path =>

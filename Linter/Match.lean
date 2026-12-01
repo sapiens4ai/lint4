@@ -11,10 +11,6 @@ structure Hit where
   span : Span
   snippet : String
 
-structure LexedFile where
-  file : CheckedFile
-  tokens : List Token
-
 structure Placed where
   severity : Severity
   path : String
@@ -171,7 +167,7 @@ def tokenHits (region : Region) (pieces : List Piece) (tokens : List Token) : Li
 def withoutReturn (text : String) : String :=
   if text.endsWith "\r" then String.ofList text.toList.dropLast else text
 
-def sourceLines (file : LexedFile) : List String := (file.file.source.code.splitOn "\n").map withoutReturn
+def sourceLines (file : CheckedFile) : List String := (file.source.code.splitOn "\n").map withoutReturn
 
 def shortened (text : String) : String :=
   if text.length > 100 then String.ofList (text.toList.take 100) ++ "..." else text
@@ -182,15 +178,15 @@ def exceeded (tiers : List Tier) (size : Nat) : Option Tier :=
     | some current => if size > tier.above && tier.above > current.above then some tier else best
     | none => if size > tier.above then some tier else none
 
-def longLines (tiers : List Tier) (file : LexedFile) : List Placed :=
+def longLines (tiers : List Tier) (file : CheckedFile) : List Placed :=
   (sourceLines file).zipIdx.filterMap fun (text, index) =>
     (exceeded tiers text.length).map fun tier =>
-      ⟨tier.severity, file.file.source.path, ⟨⟨index + 1, 1⟩, ⟨index + 1, index + 1⟩, shortened text.trimAscii.toString⟩⟩
+      ⟨tier.severity, file.source.path, ⟨⟨index + 1, 1⟩, ⟨index + 1, index + 1⟩, shortened text.trimAscii.toString⟩⟩
 
 def byLine (tokens : List Token) : List (List Token) :=
   tokens.splitBy fun a b => a.start.line == b.start.line
 
-def denseLines (shapes : List TokenShape) (atLeast : Nat) (file : LexedFile) : List Hit :=
+def denseLines (shapes : List TokenShape) (atLeast : Nat) (file : CheckedFile) : List Hit :=
   let lines := (sourceLines file).toArray
   (byLine ((code file.tokens).filter fun token => shapes.any (fits · token))).filterMap fun here =>
     match here.head? with
@@ -199,7 +195,7 @@ def denseLines (shapes : List TokenShape) (atLeast : Nat) (file : LexedFile) : L
       if here.length ≥ atLeast then some ⟨first.start, ⟨line, line⟩, (lines.getD (line - 1) "").trimAscii.toString⟩ else none
     | none => none
 
-def largeDeclarations (limit : Nat) (file : LexedFile) : List Hit :=
+def largeDeclarations (limit : Nat) (file : CheckedFile) : List Hit :=
   (declarations (code file.tokens)).filterMap fun group =>
     if group.length > limit then
       (hit group).map fun found => { found with snippet := s!"{group.length} tokens: " ++ " ".intercalate ((group.take 6).map (·.text)) }
@@ -210,14 +206,14 @@ def owners (entries : List (String × String)) : Std.HashMap String (List String
     let known := map.getD key []
     if known.contains path then map else map.insert key (path :: known)
 
-def pathOf (file : LexedFile) : String := file.file.source.path
+def pathOf (file : CheckedFile) : String := file.source.path
 
 def firstOfEach (tokens : List Token) : List Token :=
   let (kept, _) := tokens.foldl (init := ([], (∅ : Std.HashSet String))) fun (kept, seen) token =>
     if seen.contains token.text then (kept, seen) else (token :: kept, seen.insert token.text)
   kept.reverse
 
-def repeated (minModules minLength : Nat) (ignored : List String) (files : List LexedFile) : List (String × Hit) :=
+def repeated (minModules minLength : Nat) (ignored : List String) (files : List CheckedFile) : List (String × Hit) :=
   let found := files.map fun file =>
     (pathOf file, (code file.tokens).filter fun token =>
       token.kind == .number && token.text.length ≥ minLength && !ignored.contains token.text)
@@ -229,14 +225,14 @@ def repeated (minModules minLength : Nat) (ignored : List String) (files : List 
         (hit [token]).map fun found => (path, { found with snippet := s!"{token.text} appears in {modules.length} modules" })
       else none
 
-def bodies (minTokens : Nat) (ignored : List String) (file : LexedFile) : List (String × List Token) :=
+def bodies (minTokens : Nat) (ignored : List String) (file : CheckedFile) : List (String × List Token) :=
   (declarations (code file.tokens)).filterMap fun group =>
     match group with
     | name :: body =>
       if body.length ≥ minTokens && !ignored.contains name.text then some (" ".intercalate (body.map (·.text)), group) else none
     | [] => none
 
-def duplicates (minTokens : Nat) (ignored : List String) (files : List LexedFile) : List (String × Hit) :=
+def duplicates (minTokens : Nat) (ignored : List String) (files : List CheckedFile) : List (String × Hit) :=
   let found := files.map fun file => (pathOf file, bodies minTokens ignored file)
   let places := owners (found.flatMap fun (path, groups) => groups.map fun (key, _) => (key, path))
   found.flatMap fun (path, groups) => groups.filterMap fun (key, group) =>
@@ -248,8 +244,8 @@ def orphanHit : Discovered → List (String × Hit)
   | .orphan path => [(path, ⟨⟨1, 1⟩, ⟨1, 1⟩, path⟩)]
   | .checked _ | .unreadable _ _ | .skipped _ => []
 
-def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List LexedFile) : List (String × Hit) :=
-  let hosts := files.filter (·.file.language == .purescript)
+def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) (files : List CheckedFile) : List (String × Hit) :=
+  let hosts := files.filter (·.language == .purescript)
   let missing := hosts.flatMap fun file =>
     let imports := (scan foreign (code file.tokens)).filter fun matched => !(matched.getLast?.any (fits exempt ·))
     match (imports.filterMap hit).head? with
@@ -257,10 +253,10 @@ def unpaired (foreign : List Piece) (exempt : TokenShape) (codebase : Codebase) 
     | none => []
   missing ++ codebase.found.flatMap orphanHit
 
-def within (languages : List Language) (files : List LexedFile) : List LexedFile :=
-  files.filter fun file => languages.contains file.file.language
+def within (languages : List Language) (files : List CheckedFile) : List CheckedFile :=
+  files.filter fun file => languages.contains file.language
 
-def eachFile (languages : List Language) (files : List LexedFile) (find : LexedFile → List Hit) : List (String × Hit) :=
+def eachFile (languages : List Language) (files : List CheckedFile) (find : CheckedFile → List Hit) : List (String × Hit) :=
   (within languages files).flatMap fun file => (find file).map (pathOf file, ·)
 
 def earlier (a b : String × Hit) : Bool := a.1 < b.1 || (a.1 == b.1 && precedes a.2.start b.2.start)
@@ -277,7 +273,7 @@ def onceIn : Mode → List (String × Hit) → List (String × Hit)
   | .diff, found => found
   | .full, found | .scoped, found => crowded found
 
-def matcherHits (mode : Mode) (codebase : Codebase) : Matcher → List LexedFile → List (String × Hit)
+def matcherHits (mode : Mode) (codebase : Codebase) : Matcher → List CheckedFile → List (String × Hit)
   | .tokens languages region pieces, files => eachFile languages files fun file => tokenHits region pieces file.tokens
   | .lineDensity languages shapes atLeast, files => eachFile languages files (denseLines shapes atLeast)
   | .declarationTokens languages limit, files => eachFile languages files (largeDeclarations limit)
@@ -296,7 +292,7 @@ def runsIn : Mode → Detector → Bool
   | .diff, .fixed _ matcher => fileScoped matcher
   | .diff, .lineLength _ _ => true
 
-def detectorHits (mode : Mode) (codebase : Codebase) : Detector → List LexedFile → List Placed
+def detectorHits (mode : Mode) (codebase : Codebase) : Detector → List CheckedFile → List Placed
   | .fixed severity matcher, files => (matcherHits mode codebase matcher files).map fun (path, found) => ⟨severity, path, found⟩
   | .lineLength languages tiers, files => (within languages files).flatMap (longLines tiers)
 
