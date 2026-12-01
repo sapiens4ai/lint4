@@ -106,6 +106,9 @@ def swallowedException : Rule where
                        ⟨"Good.js", "export const name = (u) => {\n  try { return u.name; } catch (e) { return fallback(e); }\n};\n" ++
                        "export const hint = \"catch { return '' }\";\nexport const note = `catch (e) { return null }`;\n"⟩] }] }]
 
+def statementStart : Piece :=
+  .notAfter [.except (.kind .identifier) (.word .identifier "do"), .kind .symbol, .kind .number, .kind .text, .kind .character]
+
 def discardedResult : Rule where
   id := ⟨.errors, "discarded-result"⟩
   why := "A discarded result drops the error or value the action produced"
@@ -114,17 +117,17 @@ def discardedResult : Rule where
     { detector := .fixed .warning (.tokens [.purescript] .code [names .identifier ["discard"]])
       examples := [{ bad := [⟨"Bad.purs", "main = discard (launchAff_ job)\n"⟩],
                      good := [⟨"Good.purs", "main = do\n  result <- runJob\n  log (show result)\n  log \"discard\"\n"⟩] }] },
-    { detector := .fixed .warning (.tokens [.purescript] .code [wildcard, .exact (.word .symbol "<-")])
-      examples := [{ bad := [⟨"Bad.purs", "main = do\n  _ <- saveUser user\n  pure unit\n"⟩],
-                     good := [⟨"Good.purs", "main = do\n  saved <- saveUser user\n  for_ saved \\_ -> pure unit\n"⟩] }] },
+    { detector := .fixed .warning (.tokens [.purescript] .code [statementStart, wildcard, .exact (.word .symbol "<-")])
+      examples := [{ bad := [⟨"Bad.purs", "main = do\n  _ <- saveUser user\n  pure unit\nrun = do _ <- saveUser user\n"⟩],
+                     good := [⟨"Good.purs", "main = do\n  saved <- saveUser user\n  for_ saved \\_ -> pure unit\n" ++
+                       "fresh m = case m.preview of\n  Just request | M.Ready cached _ <- m.preview, cached.path == request.path -> Nothing\n" ++
+                       "  _ -> Just m\npick m\n  | cond m\n  , Tuple a _ <- m.pair = a\n  | otherwise = m.fallback\n"⟩] }] },
     { detector := .fixed .warning (.tokens [.lean] .code [wildcard, names .symbol [":=", "←", "<-"]])
       examples := [{ bad := [⟨"Bad.lean", "def run : IO Unit := do\n  let _ ← save\n  pure ()\n"⟩,
                              ⟨"Let.lean", "def run : IO Unit := do\n  let _ := check 1\n  pure ()\n"⟩],
                      good := [⟨"Good.lean",
-                       "def run : IO Unit := do\n  let saved ← save\n  match saved with\n  | _ => pure ()\ndef label := \"let _ := x\"\n"⟩] }] },
-    { detector := .fixed .warning (.tokens [.lean] .code [segments ["discard"]])
-      examples := [{ bad := [⟨"Bad.lean", "def run : IO Unit := discard save\n"⟩],
-                     good := [⟨"Good.lean", "def run : IO Unit := do\n  let saved ← save\n  IO.println s!\"{saved} discard\"\n"⟩] }] },
+                       "def run : IO Unit := do\n  let saved ← save\n  match saved with\n  | _ => pure ()\ndef label := \"let _ := x\"\n" ++
+                       "def keep : IO Unit := discard <| save\n"⟩] }] },
     { detector := .fixed .warning (.tokens [.haskell] .code [names .identifier ["void"], names .symbol ["$", "("], segments ["try"]])
       examples := [{ bad := [⟨"Bad.hs", "main = void $ try (removeFile path)\n"⟩],
                      good := [⟨"Good.hs", "main = do\n  result <- try (removeFile path)\n  either report pure result\n  void (discard path)\n"⟩] }] }]
