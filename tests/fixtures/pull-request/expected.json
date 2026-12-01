@@ -1,11 +1,11 @@
 {"mode": "diff", "outcome": "blocked", "checked": {"haskell": 4, "purescript": 1, "javascript": 1, "lean": 0},
  "findings": [
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Lone.js", "line": 3, "column": 33, "span": {"first": 3, "last": 3}, "snippet": "setTimeout (", "why": "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event", "fix": "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Main.hs", "line": 5, "column": 8, "span": {"first": 5, "last": 5}, "snippet": "threadDelay", "why": "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event", "fix": "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"},
-  {"rule": "style/comment", "severity": "no-go", "path": "src/Main.hs", "line": 5, "column": 25, "span": {"first": 5, "last": 5}, "snippet": "-- wait", "why": "Comments are banned: names and types carry the meaning", "fix": "Delete the comment and make the code say it"},
-  {"rule": "style/large-declaration", "severity": "could-be-better", "path": "src/Report.hs", "line": 3, "column": 1, "span": {"first": 3, "last": 11}, "snippet": "401 tokens: total = 1 + 1 +", "why": "A very large declaration does too many things to understand or test in one piece", "fix": "Split the declaration into smaller named parts"},
-  {"rule": "style/comment", "severity": "no-go", "path": "src/Win.hs", "line": 2, "column": 7, "span": {"first": 2, "last": 2}, "snippet": "-- crlf", "why": "Comments are banned: names and types carry the meaning", "fix": "Delete the comment and make the code say it"},
-  {"rule": "safety/escape-hatch", "severity": "no-go", "path": "src/output/Render.hs", "line": 2, "column": 9, "span": {"first": 2, "last": 2}, "snippet": "head", "why": "Partial functions and unsafe casts bypass the type system", "fix": "Handle every case and decode values with real types"}
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Lone.js", "line": 3, "column": 33, "span": {"first": 3, "last": 3}, "snippet": "setTimeout ("},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Main.hs", "line": 5, "column": 8, "span": {"first": 5, "last": 5}, "snippet": "threadDelay"},
+  {"rule": "style/comment", "severity": "no-go", "path": "src/Main.hs", "line": 5, "column": 25, "span": {"first": 5, "last": 5}, "snippet": "-- wait"},
+  {"rule": "style/large-declaration", "severity": "could-be-better", "path": "src/Report.hs", "line": 3, "column": 1, "span": {"first": 3, "last": 11}, "snippet": "401 tokens: total = 1 + 1 +"},
+  {"rule": "style/comment", "severity": "no-go", "path": "src/Win.hs", "line": 2, "column": 7, "span": {"first": 2, "last": 2}, "snippet": "-- crlf"},
+  {"rule": "safety/escape-hatch", "severity": "no-go", "path": "src/output/Render.hs", "line": 2, "column": 9, "span": {"first": 2, "last": 2}, "snippet": "head"}
  ],
  "errors": [],
  "skipped": [

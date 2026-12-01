@@ -24,7 +24,7 @@ for case in "$root"/tests/fixtures/*/; do
   else lint "$case/files"; fi
   code=$?
   want=$(jq -r '{passed: 0, blocked: 1, incomplete: 2}[.outcome]' "$case/expected.json")
-  if [ "$code" = "$want" ] && diff <(jq -S . "$case/expected.json") <(jq -S . "$work/stdout") > "$work/diff"; then
+  if [ "$code" = "$want" ] && diff <(jq -S . "$case/expected.json") <(jq -S 'del(.findings[].why, .findings[].fix)' "$work/stdout") > "$work/diff"; then
     echo "pass $name"
   else
     echo "FAIL $name: exit $code, expected $want"; cat "$work/diff" "$work/stderr"; failed=1

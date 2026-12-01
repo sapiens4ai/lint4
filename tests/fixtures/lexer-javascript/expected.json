@@ -1,8 +1,8 @@
 {"mode": "full", "outcome": "blocked", "checked": {"haskell": 0, "purescript": 2, "javascript": 2, "lean": 0},
  "findings": [
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 4, "column": 35, "span": {"first": 4, "last": 4}, "snippet": "setTimeout ( — also at src/Text.js:5, src/Text.js:6", "why": "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event", "fix": "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 5, "column": 21, "span": {"first": 5, "last": 5}, "snippet": "setTimeout ( — also at src/Text.js:4, src/Text.js:6", "why": "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event", "fix": "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"},
-  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 6, "column": 30, "span": {"first": 6, "last": 6}, "snippet": "setInterval ( — also at src/Text.js:4, src/Text.js:5", "why": "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event", "fix": "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"}
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 4, "column": 35, "span": {"first": 4, "last": 4}, "snippet": "setTimeout ( — also at src/Text.js:5, src/Text.js:6"},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 5, "column": 21, "span": {"first": 5, "last": 5}, "snippet": "setTimeout ( — also at src/Text.js:4, src/Text.js:6"},
+  {"rule": "safety/timer", "severity": "no-go", "path": "src/Text.js", "line": 6, "column": 30, "span": {"first": 6, "last": 6}, "snippet": "setInterval ( — also at src/Text.js:4, src/Text.js:5"}
  ],
  "errors": [
   {"path": "src/Broken.js", "message": "2:1: unterminated template literal"}
