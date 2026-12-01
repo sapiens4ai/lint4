@@ -133,28 +133,19 @@ def scanFrom (pieces : List Piece) (fuel : Nat) : Option Token → List (List To
 def scan (pieces : List Piece) (tokens : List Token) : List (List Token) :=
   scanFrom pieces (pieces.length + 1) none [] tokens
 
-inductive Section where
-  | shown | concealed
-
-def outside (header : TokenShape) (tokens : List Token) : List Token :=
-  let (kept, _) := tokens.foldl (init := ([], Section.shown)) fun (kept, state) token =>
-    let now := if startsDeclaration token then (if fits header token then .concealed else .shown) else state
-    match now with
-    | .shown => (token :: kept, now)
-    | .concealed => (kept, now)
-  kept.reverse
-
 def declarations (tokens : List Token) : List (List Token) :=
   tokens.splitBy fun _ token => !startsDeclaration token
 
-def without (marks : List TokenShape) (tokens : List Token) : List Token :=
-  ((declarations tokens).filter fun group => !group.any fun token => marks.any (fits · token)).flatten
+def headed (head : List Piece) (group : List Token) : Bool :=
+  group.head?.any startsDeclaration && (sequence (head.length + 1) none head group).isSome
+
+def outside (head : List Piece) (tokens : List Token) : List Token :=
+  ((declarations tokens).filter fun group => !headed head group).flatten
 
 def visible : Region → List Token → List Token
   | .hidden, tokens => tokens
   | .anywhere, tokens => code tokens
-  | .outside header, tokens => outside header (code tokens)
-  | .without marks, tokens => without marks (code tokens)
+  | .outside head, tokens => outside head (code tokens)
 
 def hit (matched : List Token) : Option Hit :=
   match matched.head?, matched.getLast? with

@@ -113,19 +113,23 @@ def keyLookup (lookup : TokenShape) : List Piece :=
 
 def qualified (name : String) : TokenShape := .except (.segment name) (.word .identifier name)
 
-def decoders : Region := .without (["withObject", "parseJSON", "decodeJson"].map .segment)
+def decoders : Region :=
+  .outside [keyword "instance", .gap 12, .anyOf [.segment "FromJSON", .segment "DecodeJson"], .gap 12, keyword "where"]
 
 def jsonKeyLookup : Rule where
   id := ⟨.boundary, "json-key-lookup"⟩
   why := "Looking up string keys in the middle of the code spreads the wire format through the domain"
-  fix := "Decode the object once in a decoder (a FromJSON or DecodeJson instance, a withObject parser) and work with the decoded type"
+  fix := "Look keys up only in a FromJSON or DecodeJson instance, whose head names the class, and work with the decoded type"
   checks := [
     { detector := .fixed .couldBeBetter (.tokens [.haskell, .purescript] decoders [keyOperators, .exact (.kind .text)])
-      examples := [{ bad := [⟨"Bad.hs", "userName o = o .: \"name\"\n"⟩, ⟨"Bad.purs", "nick o = o .:? \"nick\"\n"⟩],
+      examples := [{ bad := [⟨"Bad.hs", "userName o = o .: \"name\"\n"⟩, ⟨"Bad.purs", "nick o = o .:? \"nick\"\n"⟩,
+                             ⟨"Parser.hs", "user = withObject \"User\" $ \\o -> User <$> o .: \"name\"\n"⟩,
+                             ⟨"Handler.purs", "handle body = do\n  o <- decodeJson body\n  name <- o .: \"name\"\n  pure name\n"⟩],
                      good := [⟨"Good.hs", "instance FromJSON User where\n  parseJSON = withObject \"User\" $ \\o -> User <$> o .: \"name\"\n" ++
-                       "hint = \"o .: \\\"name\\\"\"\nuser :: Value -> Parser User\nuser = withObject \"User\" $ \\o -> do\n" ++
-                       " name <- o .: \"name\"\n pure (User name)\n where\n nick = withObject \"Nick\" (\\o -> o .:? \"nick\")\n"⟩,
-                              ⟨"Good.purs", "decodeUser json = do\n  o <- decodeJson json\n  name <- o .: \"name\"\n  pure { name }\n"⟩] }] },
+                       "instance FromJSON a => FromJSON (Tagged a) where\n  parseJSON = withObject \"Tagged\" $ \\o -> Tagged <$> o .: \"value\"\n" ++
+                       "hint = \"o .: \\\"name\\\"\"\n"⟩,
+                              ⟨"Good.purs", "instance decodeJsonUser :: DecodeJson User where\n  decodeJson json = do\n    o <- decodeJson json\n" ++
+                       "    name <- o .: \"name\"\n    pure (User { name })\n"⟩] }] },
     { detector := .fixed .couldBeBetter (.tokens [.haskell] decoders (keyLookup (qualified "lookup")))
       examples := [{ bad := [⟨"Bad.hs", "userName o = KM.lookup \"name\" o\n"⟩],
                      good := [⟨"Good.hs", "userName key o = KM.lookup key o\n" ++
