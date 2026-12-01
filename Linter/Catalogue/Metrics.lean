@@ -37,23 +37,15 @@ def largeDeclaration : Rule where
       examples := [{ bad := [⟨"Bad.hs", "total = " ++ " + ".intercalate (List.replicate 160 "1") ++ "\n"⟩],
                      good := [⟨"Good.hs", "total = " ++ " + ".intercalate (List.replicate 20 "1") ++ "\n"⟩] }] }]
 
-def unitFactors : List String :=
-  ["24", "60", "1000", "1024", "3600", "86400", "1000000", "1048576", "1000000000"].flatMap fun factor => [factor, factor ++ ".0"]
-
-def unitConversion : Conversion := ⟨unitFactors, [.word .symbol "*", .word .symbol "/"]⟩
-
 def constant : Rule where
   id := ⟨.style, "constant"⟩
   why := "The same magic number in many modules drifts apart when one copy changes"
   fix := "Define the number once as a named constant and import it"
   checks := [
-    { detector := .fixed .couldBeBetter (.repeatedLiteral [.haskell, .purescript] 3 2 ["0.0", "1.0"] unitConversion)
+    { detector := .fixed .couldBeBetter (.repeatedLiteral [.haskell, .purescript] 3 2 ["0.0", "1.0"])
       examples := [{ bad := [⟨"A.hs", "limit = 4096\n"⟩, ⟨"B.hs", "size = 4096\n"⟩, ⟨"C.purs", "cap = 4096\n"⟩],
                      good := [⟨"A.hs", "limit = 4096\nratio = 1.0\n"⟩, ⟨"B.hs", "size = 4096\nratio = 1.0\n"⟩,
-                              ⟨"C.hs", "cap = 1\nratio = 1.0\n"⟩] },
-                   { bad := [⟨"A.hs", "batch = 1000\n"⟩, ⟨"B.hs", "limit = 1000\n"⟩, ⟨"C.purs", "cap n = min n 1000\n"⟩],
-                     good := [⟨"A.hs", "seconds ms = ms / 1000\n"⟩, ⟨"B.hs", "micros s = s * 1000000\nmillis s = s * 1000\n"⟩,
-                              ⟨"C.purs", "elapsed t = t / 1000.0\nday = 24.0 * 60.0 * 60.0 * 1000.0\nkb n = 1000 * n\n"⟩] }] }]
+                              ⟨"C.hs", "cap = 1\nratio = 1.0\n"⟩] }] }]
 
 def duplicate : Rule where
   id := ⟨.style, "duplicate"⟩
