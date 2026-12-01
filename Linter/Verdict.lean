@@ -8,7 +8,7 @@ open Lean Linter
 
 def findingsIn (mode : Mode) (codebase : Codebase) (files : List Match.LexedFile) (rule : Rule) : List Finding :=
   (rule.checks.filter (Match.runsIn mode ·.detector)).flatMap fun check =>
-    (Match.detectorHits codebase check.detector files).map fun placed =>
+    (Match.detectorHits mode codebase check.detector files).map fun placed =>
       { rule := rule.id, severity := placed.severity, path := placed.path, line := placed.hit.start.line,
         column := placed.hit.start.column, span := placed.hit.span, snippet := placed.hit.snippet.replace "\r" "", why := rule.why, fix := rule.fix }
 

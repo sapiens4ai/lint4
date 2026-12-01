@@ -2,10 +2,10 @@
 
 Team linter for Haskell, PureScript (with its JavaScript FFI) and Lean 4. It
 blocks AI slop and bad practice before it lands: partial functions, swallowed
-errors, empty defaults, stringly types, hard-coded endpoints, timers, comments.
-Every finding carries `why` and `fix`, so a person or a coding agent can repair
-the code without asking. Rules are the same for any code: no config, baselines or
-suppressions.
+errors, empty defaults, stringly types, hard-coded endpoints, stray clocks,
+comments. Every finding carries `why` and `fix`, so a person or a coding agent
+can repair the code without asking. Rules are the same for any code: no config,
+baselines or suppressions.
 
 ## Use
 
@@ -24,7 +24,9 @@ git archive --format=zip HEAD > src.zip && curl -sS --compressed --data-binary @
 The answer is one JSON report: findings rated `no-go`, `warning` or
 `could-be-better`, and an `outcome` of `blocked` (any no-go), `incomplete` (a
 file could not be checked) or `passed`. Diff mode reports only findings that
-touch added lines, so legacy code stays quiet. `skipped` lists each file or
+touch added lines, so legacy code stays quiet. Diff mode sees only the changed
+files, so the one-clock rule cannot count there: every time primitive on an
+added line is a no-go. `skipped` lists each file or
 root directory left unchecked with its `reason`: `generated` (the opening
 comment says generated and do not edit), `vendored` (`node_modules`, `output`
 or another tool directory at the project root) or `minified` (a one-line
@@ -50,8 +52,15 @@ cannot be built, and one token engine covers all four languages.
 A rule is one value in `Linter/Catalogue/<Category>.lean` with an id, `why`,
 `fix`, a pattern and at least one bad and one good example. A rule without
 examples does not compile, and `selftest` checks every example through the real
-pipeline. Team policy: no comments in code and no timers (deferred work goes
-through pulse).
+pipeline. Team policy: no comments in code and one clock per program.
+
+A program keeps one clock. Each runtime (Haskell; PureScript with its FFI
+JavaScript; Lean) may call a time primitive (`threadDelay`, `timeout`,
+`registerDelay`, `registerTimeout`; `delay`, `later`, `setTimeout`,
+`setInterval`, `setTimer`, `setImmediate`, `requestAnimationFrame`; `IO.sleep`)
+at one place in the whole project: that call is the pulse. Every other piece of
+code waits for an event or for pulse ticks. A second call makes every call in
+that runtime a no-go that names the others.
 
 ## Develop
 

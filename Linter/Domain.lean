@@ -105,6 +105,7 @@ inductive Matcher where
   | repeatedLiteral (languages : List Language) (minModules : Nat) (minLength : Nat) (ignored : List String)
   | duplicateBody (languages : List Language) (minTokens : Nat) (ignored : List String)
   | ffiPairing (foreign : List Piece) (exempt : TokenShape)
+  | once (sites : List Matcher)
 
 inductive Detector where
   | fixed (severity : Severity) (matcher : Matcher)

@@ -12,42 +12,60 @@ def segments (words : List String) : Piece :=
 
 def keywords : List String := ["of", "then", "else", "in", "where", "let", "do", "if", "case", "data", "type", "module", "import"]
 
+def operand : List TokenShape :=
+  [keywords.foldl (fun shape word => .except shape (.word .identifier word)) (.kind .identifier), .kind .text, .kind .number]
+
 def argument : Piece :=
-  .anyOf [keywords.foldl (fun shape word => .except shape (.word .identifier word)) (.kind .identifier), .kind .text, .kind .number,
-    .word .symbol "$", .word .symbol "(", .word .symbol "["]
+  .anyOf (operand ++ [.word .symbol "$", .word .symbol "(", .word .symbol "["])
 
 def applied : List Piece := [.sameLine, argument]
 
+def binaryCall (name : String) : List Matcher :=
+  [.tokens [.haskell] .code ([segments [name], .sameLine, .anyOf operand] ++ applied),
+   .tokens [.haskell] .code ([segments [name], .sameLine, .skipBalanced] ++ applied)]
+
+def haskellClock : String := "module Clock where\nimport Control.Concurrent (threadDelay)\ntick = threadDelay 1000\n"
+
 def timer : Rule where
   id := ⟨.safety, "timer"⟩
-  why := "A timer hides a race and stands in for a real event"
-  fix := "Bind the work to pulse"
+  why := "A program keeps one clock: a time primitive anywhere else hides a race and stands in for a real event"
+  fix := "Wait for an event; when time is needed, take it from the program's single clock (pulse ticks)"
   checks := [
-    { detector := .fixed .noGo (.tokens [.haskell] .code [segments ["threadDelay"]])
-      examples := [{ bad := [⟨"Bad.hs", "main = threadDelay 500\n"⟩],
-                     good := [⟨"Good.hs", "import Control.Concurrent (threadDelay)\nmain = putStrLn \"threadDelay\"\n"⟩] }] },
-    { detector := .fixed .noGo (.tokens [.haskell] .code [segments ["timeout"], .anyOf [.kind .number, .word .symbol "("]])
-      examples := [{ bad := [⟨"Bad.hs", "main = timeout 5000000 (fetch url)\n"⟩, ⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\n"⟩],
-                     good := [⟨"Good.hs",
-                       "import System.Timeout (timeout)\ndata Config = Config { timeout :: Int }\nlimit c = timeout c\nhint = \"timeout 5\"\n"⟩] }] },
-    { detector := .fixed .noGo (.tokens [.purescript] .code
-        ([segments ["delay", "later", "later'", "setTimeout", "setInterval", "setTimer"]] ++ applied))
-      examples := [{ bad := [⟨"Bad.purs", "main = launchAff_ (delay (Milliseconds 5.0))\n"⟩, ⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩,
-                             ⟨"Timer.purs", "main = void $ N.setTimer 1000 tick\n"⟩],
-                     good := [⟨"Good.purs",
-                       "main = log \"Try again later.\"\nlater :: Number -> Aff Unit -> Aff Unit\npause = let wait = delay in wait\n" ++
-                       "foreign import setTimer :: Int -> Effect Unit -> Effect Int\nwait = Aff.delay\nretry = 1\n"⟩] }] },
-    { detector := .fixed .noGo (.tokens [.javascript] .code
-        [names .identifier ["setTimeout", "setInterval", "setImmediate", "requestAnimationFrame"], .exact (.word .symbol "(")])
-      examples := [{ bad := [⟨"Bad.purs", "module Bad where\n"⟩, ⟨"Bad.js", "export const later = (f) => () => setTimeout(f, 100);\n"⟩,
+    { detector := .fixed .noGo (.once
+        (.tokens [.haskell] .code [segments ["threadDelay", "registerDelay", "registerTimeout"]] :: binaryCall "timeout"))
+      examples := [{ bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Retry.hs", "retry = registerDelay 1000 >>= wait\n"⟩],
+                     good := [⟨"Clock.hs", haskellClock⟩,
+                       ⟨"Worker.hs", "import System.Timeout (timeout)\ndata Config = Config { timeout :: Int }\nlimit c = timeout c\n" ++
+                       "hint = \"timeout 5 threadDelay\"\nretry clock = Clock.after clock (Clock.seconds 1) attempt\n"⟩] },
+                   { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Lookup.hs", "find = timeout nativeLookupTimeoutMicros (lookupDevice name)\n"⟩],
+                     good := [⟨"Clock.hs", haskellClock⟩, ⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩,
+                              ⟨"Pulse.purs", "module Pulse where\nforeign import every :: Int -> Effect Unit -> Effect Unit\n"⟩,
+                              ⟨"Pulse.js", "export const every = (ms) => (f) => () => setInterval(f, ms);\n"⟩] },
+                   { bad := [⟨"Fetch.hs", "main = timeout 5000000 (fetch url)\n"⟩, ⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\n"⟩],
+                     good := [⟨"Scaled.hs", "wait n = System.Timeout.timeout (n * 1000000) loop\nlimit = timeout (settings env)\n"⟩] },
+                   { bad := [⟨"Clock.hs", haskellClock⟩, ⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩],
+                     good := [⟨"Event.hs", "arm manager = registerTimeout manager 1000 fire\n"⟩] }] },
+    { detector := .fixed .noGo (.once [
+        .tokens [.purescript] .code ([segments ["delay", "later", "later'", "setTimeout", "setInterval", "setTimer"]] ++ applied),
+        .tokens [.javascript] .code
+          [names .identifier ["setTimeout", "setInterval", "setImmediate", "requestAnimationFrame"], .exact (.word .symbol "(")]])
+      examples := [{ bad := [⟨"Clock.purs", "module Clock where\nmain = launchAff_ (delay (Milliseconds 5.0))\n"⟩,
                              ⟨"Frame.purs", "module Frame where\n"⟩,
                              ⟨"Frame.js", "export const paint = (f) => () => window.requestAnimationFrame(f);\n"⟩],
-                     good := [⟨"Good.purs", "module Good where\n"⟩,
-                       ⟨"Good.js", "export const hint = \"setTimeout(f, 100)\";\nexport const note = `setInterval(tick)`;\n" ++
-                       "export const setTimeoutMs = 100;\n"⟩] }] },
-    { detector := .fixed .noGo (.tokens [.lean] .code [names .identifier ["IO.sleep"]])
-      examples := [{ bad := [⟨"Bad.lean", "def wait : IO Unit := IO.sleep 100\n"⟩],
-                     good := [⟨"Good.lean", "def wait : String := \"IO.sleep\"\n"⟩] }] }]
+                     good := [⟨"Clock.purs", "module Clock where\nmain = launchAff_ (delay (Milliseconds 5.0))\n"⟩,
+                              ⟨"Good.purs",
+                       "module Good where\nmain = log \"Try again later.\"\nlater :: Number -> Aff Unit -> Aff Unit\npause = let wait = delay in wait\n" ++
+                       "foreign import setTimer :: Int -> Effect Unit -> Effect Int\nwait = Aff.delay\nretry = 1\n"⟩,
+                              ⟨"Good.js", "export const hint = \"setTimeout(f, 100)\";\nexport const note = `setInterval(tick)`;\n" ++
+                       "export const setTimeoutMs = 100;\n"⟩] },
+                   { bad := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩, ⟨"Timer.purs", "main = void $ N.setTimer 1000 tick\n"⟩],
+                     good := [⟨"Later.purs", "retry = E.later 300.0 $ dispatch Poll\n"⟩] },
+                   { bad := [⟨"Bad.purs", "module Bad where\n"⟩,
+                             ⟨"Bad.js", "export const later = (f) => () => setTimeout(f, 100);\nexport const poll = (f) => () => setImmediate(f);\n"⟩],
+                     good := [⟨"Bad.purs", "module Bad where\n"⟩, ⟨"Bad.js", "export const later = (f) => () => setTimeout(f, 100);\n"⟩] }] },
+    { detector := .fixed .noGo (.once [.tokens [.lean] .code [names .identifier ["IO.sleep"]]])
+      examples := [{ bad := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Retry.lean", "def retry : IO Unit := IO.sleep 5\n"⟩],
+                     good := [⟨"Pulse.lean", "def beat : IO Unit := IO.sleep 100\n"⟩, ⟨"Worker.lean", "def wait : String := \"IO.sleep\"\n"⟩] }] }]
 
 def partialName (name : String) : TokenShape :=
   .except (.except (.segment name) (.containing .identifier "NE.")) (.containing .identifier "NonEmpty.")
