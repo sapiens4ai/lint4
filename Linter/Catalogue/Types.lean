@@ -161,6 +161,21 @@ def stringTag : Rule where
                              ⟨"Bad.hs", "data Event = Event { name :: Text, kind :: T.Text }\n"⟩],
                      good := [⟨"Good.purs", "type Request = { op :: Op, body :: Json, label :: String }\nhint = \"{ op :: String }\"\n"⟩] }] }]
 
-def rules : List Rule := [wordAsType, rawText, booleanFlags, stringRecord, untypedTime, unprotected, literalBranch, stringDispatch, stringTag]
+def textItem : Piece := .exact nonEmptyText
+
+def wordList : Rule where
+  id := ⟨.types, "word-list"⟩
+  why := "A list of strings that names a fixed set of cases lets typos through and hides a missing case from the compiler"
+  fix := "Introduce a sum type for the cases and turn it into a string only at the boundary"
+  checks := [
+    { detector := .fixed .couldBeBetter (.tokens (.lean :: haskellish) .code
+        [.notAfter [.kind .text], symbol "[", .exact (.except nonEmptyText (.containing .text "\"-")), symbol ",", textItem])
+      examples := [{ bad := [⟨"Bad.lean", "def pureRoots : List String := [\"Prelude\", \"Data\"]\n"⟩,
+                             ⟨"Bad.purs", "roots = [\"Prelude\", \"Data\"]\n"⟩],
+                     good := [⟨"Good.lean", "inductive PureRoot | prelude | data\ndef one : List String := [\"Prelude\"]\n" ++
+                       "def hint := \"[\\\"a\\\", \\\"b\\\"]\"\ndef blanks : List String := [\"\", \"\"]\n"⟩,
+                              ⟨"Good.hs", "pack = run \"hdiutil\" [\"create\", \"-volname\", name]\nport = proc ([\"--port\", \"0\"])\n"⟩] }] }]
+
+def rules : List Rule := [wordAsType, rawText, booleanFlags, stringRecord, untypedTime, unprotected, literalBranch, stringDispatch, stringTag, wordList]
 
 end Linter.Catalogue.Types
