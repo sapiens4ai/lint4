@@ -75,6 +75,7 @@ inductive TokenShape where
   | suffix (ending : String)
   | capitalized
   | except (shape : TokenShape) (excluded : TokenShape)
+  | oneOf (shapes : List TokenShape)
 
 inductive Piece where
   | exact (shape : TokenShape)
@@ -102,7 +103,7 @@ inductive Matcher where
   | tokens (languages : List Language) (region : Region) (pieces : List Piece)
   | lineDensity (languages : List Language) (shapes : List TokenShape) (atLeast : Nat)
   | declarationTokens (languages : List Language) (limit : Nat)
-  | repeatedLiteral (languages : List Language) (minModules : Nat) (minLength : Nat) (ignored : List String)
+  | repeatedLiteral (shape : TokenShape) (languages : List Language) (minModules : Nat) (minLength : Nat) (ignored : List String)
   | duplicateBody (languages : List Language) (minTokens : Nat) (ignored : List String)
   | ffiPairing (foreign : List Piece) (exempt : TokenShape)
   | once (sites : List Matcher)

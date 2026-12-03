@@ -37,15 +37,26 @@ def largeDeclaration : Rule where
       examples := [{ bad := [⟨"Bad.hs", "total = " ++ " + ".intercalate (List.replicate 160 "1") ++ "\n"⟩],
                      good := [⟨"Good.hs", "total = " ++ " + ".intercalate (List.replicate 20 "1") ++ "\n"⟩] }] }]
 
+def structuredText : TokenShape :=
+  .except (.oneOf (["/", ".", "-", ":"].map (.containing .text ·))) (.containing .text " ")
+
 def constant : Rule where
   id := ⟨.style, "constant"⟩
-  why := "The same magic number in many modules drifts apart when one copy changes"
-  fix := "Define the number once as a named constant and import it"
+  why := "The same value copied into several modules drifts apart when one copy changes"
+  fix := "Define the value once under a name and import it"
   checks := [
-    { detector := .fixed .couldBeBetter (.repeatedLiteral [.haskell, .purescript] 3 2 ["0.0", "1.0"])
-      examples := [{ bad := [⟨"A.hs", "limit = 4096\n"⟩, ⟨"B.hs", "size = 4096\n"⟩, ⟨"C.purs", "cap = 4096\n"⟩],
+    { detector := .fixed .couldBeBetter (.repeatedLiteral (.kind .number) [.haskell, .purescript, .lean] 3 2 ["0.0", "1.0"])
+      examples := [{ bad := [⟨"A.hs", "limit = 4096\n"⟩, ⟨"B.purs", "size = 4096\n"⟩, ⟨"C.lean", "def cap : Nat := 4096\n"⟩],
                      good := [⟨"A.hs", "limit = 4096\nratio = 1.0\n"⟩, ⟨"B.hs", "size = 4096\nratio = 1.0\n"⟩,
-                              ⟨"C.hs", "cap = 1\nratio = 1.0\n"⟩] }] }]
+                              ⟨"C.hs", "cap = limit\nratio = 1.0\n"⟩] }] },
+    { detector := .fixed .couldBeBetter (.repeatedLiteral structuredText [.haskell, .purescript, .lean] 2 5 [])
+      examples := [{ bad := [⟨"A.purs", "prefix = \"s4.snapshot.\"\n"⟩, ⟨"B.hs", "key = \"s4.snapshot.\"\n"⟩],
+                     good := [⟨"Constants.purs", "snapshotPrefix = \"s4.snapshot.\"\nempty = \"\"\n"⟩,
+                              ⟨"A.purs", "prefix = snapshotPrefix\nlabel = \"s4\" <> \"s4\"\nempty = \"\"\n"⟩,
+                              ⟨"B.purs", "key = \"id\"\nsep = \"/\"\nhint = \"Try again.\"\n"⟩,
+                              ⟨"C.hs", "key = \"id\"\nsep = \"/\"\nhint = \"Try again.\"\n"⟩] },
+                   { bad := [⟨"A.lean", "def root : String := \"Steams.App\"\n"⟩, ⟨"B.lean", "def own : String := \"Steams.App\"\n"⟩],
+                     good := [⟨"A.lean", "def root : String := \"Steams.App\"\n"⟩, ⟨"B.lean", "def own : String := root\n"⟩] }] }]
 
 def duplicate : Rule where
   id := ⟨.style, "duplicate"⟩

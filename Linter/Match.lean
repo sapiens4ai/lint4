@@ -30,6 +30,7 @@ def fits : TokenShape → Token → Bool
   | .suffix ending, token => token.kind == .identifier && (lastSegment token.text).endsWith ending
   | .capitalized, token => token.kind == .identifier && (lastSegment token.text).front.isUpper
   | .except shape excluded, token => fits shape token && !fits excluded token
+  | .oneOf shapes, token => shapes.attach.any fun ⟨shape, _⟩ => fits shape token
 
 def opening (token : Token) : Option String :=
   if token.kind != .symbol then none
@@ -199,10 +200,10 @@ def firstOfEach (tokens : List Token) : List Token :=
     if seen.contains token.text then (kept, seen) else (token :: kept, seen.insert token.text)
   kept.reverse
 
-def repeated (minModules minLength : Nat) (ignored : List String) (files : List CheckedFile) : List (String × Hit) :=
+def repeated (shape : TokenShape) (minModules minLength : Nat) (ignored : List String) (files : List CheckedFile) : List (String × Hit) :=
   let found := files.map fun file =>
     (pathOf file, (code file.tokens).filter fun token =>
-      token.kind == .number && token.text.length ≥ minLength && !ignored.contains token.text)
+      fits shape token && token.text.length ≥ minLength && !ignored.contains token.text)
   let places := owners (found.flatMap fun (path, tokens) => tokens.map fun token => (token.text, path))
   found.flatMap fun (path, tokens) =>
     (firstOfEach tokens).filterMap fun token =>
@@ -257,7 +258,7 @@ def matcherHits (codebase : Codebase) : Matcher → List CheckedFile → List (S
   | .tokens languages region pieces, files => eachFile languages files fun file => tokenHits region pieces file.tokens
   | .lineDensity languages shapes atLeast, files => eachFile languages files (denseLines shapes atLeast)
   | .declarationTokens languages limit, files => eachFile languages files (largeDeclarations limit)
-  | .repeatedLiteral languages minModules minLength ignored, files => repeated minModules minLength ignored (within languages files)
+  | .repeatedLiteral shape languages minModules minLength ignored, files => repeated shape minModules minLength ignored (within languages files)
   | .duplicateBody languages minTokens ignored, files => duplicates minTokens ignored (within languages files)
   | .ffiPairing foreign exempt, files => unpaired foreign exempt codebase files
   | .once sites, files => crowded (sites.flatMap (matcherHits codebase · files))
