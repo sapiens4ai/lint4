@@ -45,12 +45,10 @@ def constant : Rule where
   why := "The same value copied into several modules drifts apart when one copy changes"
   fix := "Define the value once under a name and import it"
   checks := [
-    { detector := .fixed .couldBeBetter (.repeatedLiteral (.kind .number) [.haskell, .purescript, .lean] 2 2 ["0.0", "1.0"])
-      examples := [{ bad := [⟨"A.hs", "limit = 4096\n"⟩, ⟨"B.purs", "size = 4096\n"⟩],
-                     good := [⟨"A.hs", "limit = 4096\nratio = 1.0\n"⟩, ⟨"B.hs", "size = limit\nratio = 1.0\n"⟩,
-                              ⟨"C.hs", "cap = 4\nfloor = 4\n"⟩] },
-                   { bad := [⟨"A.lean", "def limit : Nat := 4096\n"⟩, ⟨"B.lean", "def size : Nat := 4096\n"⟩],
-                     good := [⟨"A.lean", "def limit : Nat := 4096\n"⟩, ⟨"B.lean", "def size : Nat := limit\n"⟩] }] },
+    { detector := .fixed .couldBeBetter (.repeatedLiteral (.kind .number) [.haskell, .purescript, .lean] 3 2 ["0.0", "1.0"])
+      examples := [{ bad := [⟨"A.hs", "limit = 4096\n"⟩, ⟨"B.purs", "size = 4096\n"⟩, ⟨"C.lean", "def cap : Nat := 4096\n"⟩],
+                     good := [⟨"A.hs", "limit = 4096\nratio = 1.0\n"⟩, ⟨"B.hs", "size = 4096\nratio = 1.0\n"⟩,
+                              ⟨"C.hs", "cap = limit\nratio = 1.0\n"⟩] }] },
     { detector := .fixed .couldBeBetter (.repeatedLiteral structuredText [.haskell, .purescript, .lean] 2 5 [])
       examples := [{ bad := [⟨"A.purs", "prefix = \"s4.snapshot.\"\n"⟩, ⟨"B.hs", "key = \"s4.snapshot.\"\n"⟩],
                      good := [⟨"Constants.purs", "snapshotPrefix = \"s4.snapshot.\"\nempty = \"\"\n"⟩,

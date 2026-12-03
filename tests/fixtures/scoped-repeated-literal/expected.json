@@ -1,0 +1,7 @@
+{"mode": "scoped", "outcome": "passed", "checked": {"haskell": 2, "purescript": 2, "javascript": 0, "lean": 0},
+ "findings": [
+  {"rule": "style/constant", "severity": "could-be-better", "path": "src/Cache.purs", "line": 3, "column": 7, "span": {"first": 3, "last": 3}, "snippet": "\"s4.snapshot.\" appears in 2 modules"},
+  {"rule": "types/word-list", "severity": "could-be-better", "path": "src/Cache.purs", "line": 4, "column": 8, "span": {"first": 4, "last": 4}, "snippet": "= [ \"dark\" , \"light\""}
+ ],
+ "errors": [],
+ "skipped": []}

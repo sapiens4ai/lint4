@@ -161,7 +161,8 @@ def stringTag : Rule where
                              ⟨"Bad.hs", "data Event = Event { name :: Text, kind :: T.Text }\n"⟩],
                      good := [⟨"Good.purs", "type Request = { op :: Op, body :: Json, label :: String }\nhint = \"{ op :: String }\"\n"⟩] }] }]
 
-def textItem : Piece := .exact nonEmptyText
+def wordItems : List Piece :=
+  [symbol "[", .exact (.except nonEmptyText (.containing .text "\"-")), symbol ",", .exact nonEmptyText]
 
 def wordList : Rule where
   id := ⟨.types, "word-list"⟩
@@ -169,12 +170,19 @@ def wordList : Rule where
   fix := "Introduce a sum type for the cases and turn it into a string only at the boundary"
   checks := [
     { detector := .fixed .couldBeBetter (.tokens (.lean :: haskellish) .code
-        [.notAfter [.kind .text], symbol "[", .exact (.except nonEmptyText (.containing .text "\"-")), symbol ",", textItem])
-      examples := [{ bad := [⟨"Bad.lean", "def pureRoots : List String := [\"Prelude\", \"Data\"]\n"⟩,
+        ([segments ["elem", "notElem", "member", "notMember"], .gap 3] ++ wordItems))
+      examples := [{ bad := [⟨"Bad.hs", "isOpen s = s `elem` [\"open\", \"closed\"]\n"⟩,
+                             ⟨"Bad.purs", "theme saved = if A.elem saved [\"dark\", \"light\"] then saved else \"light\"\n"⟩],
+                     good := [⟨"Good.hs", "isOpen s = s `elem` [Open, Closed]\nport = s `elem` [\"--port\", \"0\"]\n" ++
+                       "phone = D.at [\"keys\", \"publicKey\"] session\n" ++
+                       "route = case r of\n  (\"GET\", [\"api\", \"state\"]) -> state\n  _ -> missing\n"⟩] }] },
+    { detector := .fixed .couldBeBetter (.tokens (.lean :: haskellish) .code ([.anyOf [.word .symbol "=", .word .symbol ":="]] ++ wordItems))
+      examples := [{ bad := [⟨"Bad.lean", "def pureRoots : List String :=\n  [\"Prelude\", \"Data\"]\n"⟩,
                              ⟨"Bad.purs", "roots = [\"Prelude\", \"Data\"]\n"⟩],
                      good := [⟨"Good.lean", "inductive PureRoot | prelude | data\ndef one : List String := [\"Prelude\"]\n" ++
                        "def hint := \"[\\\"a\\\", \\\"b\\\"]\"\ndef blanks : List String := [\"\", \"\"]\n"⟩,
-                              ⟨"Good.hs", "pack = run \"hdiutil\" [\"create\", \"-volname\", name]\nport = proc ([\"--port\", \"0\"])\n"⟩] }] }]
+                              ⟨"Good.hs", "pack = run \"hdiutil\" [\"create\", \"-volname\", name]\nport = proc ([\"--port\", \"0\"])\n" ++
+                       "fields = onlyFields [\"id\", \"name\"] value\nsame = x == [\"a\", \"b\"]\n"⟩] }] }]
 
 def rules : List Rule := [wordAsType, rawText, booleanFlags, stringRecord, untypedTime, unprotected, literalBranch, stringDispatch, stringTag, wordList]
 
